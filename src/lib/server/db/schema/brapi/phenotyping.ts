@@ -7,6 +7,7 @@ import {
 	timestamp,
 	jsonb,
 	unique,
+	index,
 	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
 import { roCrateStaging } from '../staging/schema';
@@ -57,103 +58,135 @@ export const ontology = pgTable(
 	(table) => [unique().on(table.ontologyName, table.version)]
 );
 
-export const trait = pgTable('trait', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	traitName: text('trait_name').notNull(),
-	traitDescription: text('trait_description'),
-	traitClass: text('trait_class'),
-	attribute: text('attribute'),
-	attributePui: text('attribute_pui'),
-	entity: text('entity'),
-	entityPui: text('entity_pui'),
-	mainAbbreviation: text('main_abbreviation'),
-	alternativeAbbreviations: jsonb('alternative_abbreviations').$type<string[]>(),
-	status: text('status'),
-	synonyms: jsonb('synonyms').$type<string[]>(),
-	traitPui: text('trait_pui').unique(),
-	ontologyId: uuid('ontology_id').references(() => ontology.id),
-	ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const trait = pgTable(
+	'trait',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		traitName: text('trait_name').notNull(),
+		traitDescription: text('trait_description'),
+		traitClass: text('trait_class'),
+		attribute: text('attribute'),
+		attributePui: text('attribute_pui'),
+		entity: text('entity'),
+		entityPui: text('entity_pui'),
+		mainAbbreviation: text('main_abbreviation'),
+		alternativeAbbreviations: jsonb('alternative_abbreviations').$type<string[]>(),
+		status: text('status'),
+		synonyms: jsonb('synonyms').$type<string[]>(),
+		traitPui: text('trait_pui'),
+		ontologyId: uuid('ontology_id').references(() => ontology.id),
+		ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
-export const method = pgTable('method', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	methodName: text('method_name').notNull(),
-	description: text('description'),
-	methodClass: text('method_class'),
-	formula: text('formula'),
-	bibliographicalReference: text('bibliographical_reference'),
-	methodPui: text('method_pui').unique(),
-	ontologyId: uuid('ontology_id').references(() => ontology.id),
-	ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const method = pgTable(
+	'method',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		methodName: text('method_name').notNull(),
+		description: text('description'),
+		methodClass: text('method_class'),
+		formula: text('formula'),
+		bibliographicalReference: text('bibliographical_reference'),
+		methodPui: text('method_pui'),
+		ontologyId: uuid('ontology_id').references(() => ontology.id),
+		ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
-export const scale = pgTable('scale', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	scaleName: text('scale_name').notNull(),
-	scalePui: text('scale_pui').unique(),
-	dataType: traitDataType('data_type'),
-	decimalPlaces: integer('decimal_places'),
-	units: text('units'),
-	validValues: jsonb('valid_values').$type<ScaleValidValues>(),
-	ontologyId: uuid('ontology_id').references(() => ontology.id),
-	ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const scale = pgTable(
+	'scale',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		scaleName: text('scale_name').notNull(),
+		scalePui: text('scale_pui'),
+		dataType: traitDataType('data_type'),
+		decimalPlaces: integer('decimal_places'),
+		units: text('units'),
+		validValues: jsonb('valid_values').$type<ScaleValidValues>(),
+		ontologyId: uuid('ontology_id').references(() => ontology.id),
+		ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
-export const observationVariable = pgTable('observation_variable', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	observationVariableName: text('observation_variable_name').notNull(),
-	observationVariablePui: text('observation_variable_pui').unique(),
-	commonCropName: text('common_crop_name'),
-	contextOfUse: jsonb('context_of_use').$type<string[]>(),
-	defaultValue: text('default_value'),
-	documentationUrl: text('documentation_url'),
-	growthStage: text('growth_stage'),
-	institution: text('institution'),
-	language: text('language'),
-	scientist: text('scientist'),
-	status: text('status'),
-	submissionTimestamp: timestamp('submission_timestamp'),
-	synonyms: jsonb('synonyms').$type<string[]>(),
-	traitId: uuid('trait_id')
-		.notNull()
-		.references(() => trait.id),
-	methodId: uuid('method_id')
-		.notNull()
-		.references(() => method.id),
-	scaleId: uuid('scale_id')
-		.notNull()
-		.references(() => scale.id),
-	ontologyId: uuid('ontology_id').references(() => ontology.id),
-	ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const observationVariable = pgTable(
+	'observation_variable',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		observationVariableName: text('observation_variable_name').notNull(),
+		observationVariablePui: text('observation_variable_pui'),
+		commonCropName: text('common_crop_name'),
+		contextOfUse: jsonb('context_of_use').$type<string[]>(),
+		defaultValue: text('default_value'),
+		documentationUrl: text('documentation_url'),
+		growthStage: text('growth_stage'),
+		institution: text('institution'),
+		language: text('language'),
+		scientist: text('scientist'),
+		status: text('status'),
+		submissionTimestamp: timestamp('submission_timestamp'),
+		synonyms: jsonb('synonyms').$type<string[]>(),
+		traitId: uuid('trait_id')
+			.notNull()
+			.references(() => trait.id),
+		methodId: uuid('method_id')
+			.notNull()
+			.references(() => method.id),
+		scaleId: uuid('scale_id')
+			.notNull()
+			.references(() => scale.id),
+		ontologyId: uuid('ontology_id').references(() => ontology.id),
+		ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
 export const studyObservationVariable = pgTable(
 	'study_observation_variable',
@@ -226,7 +259,13 @@ export const observation = pgTable(
 			.$onUpdate(() => new Date())
 			.notNull()
 	},
-	(table) => [unique().on(table.arcId, table.sourceId)]
+	// The filters GET /observations is asked for most, and the foreign keys pruning deletes by.
+	(table) => [
+		unique().on(table.arcId, table.sourceId),
+		index('observation_observation_unit_id_idx').on(table.observationUnitId),
+		index('observation_observation_variable_id_idx').on(table.observationVariableId),
+		index('observation_study_id_idx').on(table.studyId)
+	]
 );
 
 export const image = pgTable(
