@@ -1,137 +1,99 @@
 <script lang="ts">
-	import Grid from 'svelte-grid';
-	import gridHelp from 'svelte-grid/src/utils/helper.js';
-	import { browser } from '$app/environment';
+	import { deserialize } from '$app/forms';
 	import type { PageProps } from './$types';
+	import { IconCheck, IconPencil, IconPlus, IconRestore } from '@tabler/icons-svelte-runes';
+	import DashboardGrid from '$lib/components/dashboard/DashboardGrid.svelte';
 	import UserStats from '$lib/components/dashboard/UserStats.svelte';
-	import type { DashboardLayoutItem } from '$lib/dashboard/widgets';
-	import {
-		IconPlus,
-		IconPencil,
-		IconDeviceFloppy,
-		IconSettings,
-		IconX
-	} from '@tabler/icons-svelte-runes';
 	import ResponseTimes from '$lib/components/dashboard/ResponseTimes.svelte';
 	import ActiveServers from '$lib/components/dashboard/ActiveServers.svelte';
 	import EndpointPopularity from '$lib/components/dashboard/EndpointPopularity.svelte';
 	import RequestChart from '$lib/components/dashboard/RequestChart.svelte';
 	import ServerStats from '$lib/components/dashboard/ServerStats.svelte';
+	import { compactUp, findSpace } from '$lib/dashboard/layout';
+	import {
+		MAX_ITEMS,
+		availableWidgets,
+		defaultLayout,
+		type DashboardLayoutItem,
+		type WidgetDefinition
+	} from '$lib/dashboard/widgets';
 
 	let { data }: PageProps = $props();
 
-	type GridItem = DashboardLayoutItem & {
-		4: {
-			x: number;
-			y: number;
-			w: number;
-			h: number;
-			min: { w: number; h: number };
-			resizable: boolean;
-			draggable: boolean;
-			customDragger: boolean;
-		};
-	};
+	// The layout on screen is this page's own from here on: a later load (`?server=`) must not undo an edit
+	// that is still waiting to be saved.
+	const initialLayout = () => data.layout;
+	let items = $state.raw<DashboardLayoutItem[]>(initialLayout());
+	let editing = $state(false);
+	let confirmingReset = $state(false);
+	let saveFailed = $state(false);
 
-	const cols = 4;
-	const breakpoints: [number, number][] = [[0, cols]];
-	let items = $state.raw<GridItem[]>([]);
+	// Saving: one second after the last change, flushed when the tab is hidden. A failed save keeps the
+	// layout on screen and says so; it is not retried by itself.
+	const SAVE_DELAY_MS = 1000;
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
-	let hasHydrated = false;
+	let unsaved = false;
+	let saving = Promise.resolve();
 
-	const mappings = {
-		RequestChart: RequestChart,
-		UserStats: UserStats,
-		ResponseTimes: ResponseTimes,
-		ActiveServers: ActiveServers,
-		EndpointPopularity: EndpointPopularity,
-		ServerStats: ServerStats
-	};
-	type ComponentType = keyof typeof mappings;
-
-	function beautifyComponentType(type: string) {
-		return type.replace(/([a-z])([A-Z])/g, '$1 $2');
-	}
-
-	function toGridItems(layout: DashboardLayoutItem[]) {
-		return layout.map((item) => ({
-			...item,
-			[cols]: gridHelp.item({
-				...item,
-				min: { w: 1, h: 2 },
-				customDragger: true
-			})
-		})) as GridItem[];
-	}
-
-	function cleanLayout() {
-		return items.map(({ id, type, [cols]: position }) => ({
-			id,
-			type,
-			x: position.x,
-			y: position.y,
-			w: position.w,
-			h: position.h
-		}));
-	}
-
-	async function saveLayout(layout = cleanLayout()) {
+	function changed(next: DashboardLayoutItem[]) {
+		items = next;
+		unsaved = true;
 		clearTimeout(saveTimer);
-		const formData = new FormData();
-		formData.append('layout', JSON.stringify(layout));
-
-		try {
-			const response = await fetch('?/saveLayout', { method: 'POST', body: formData });
-			if (!response.ok) throw new Error('Unable to save layout');
-		} catch {
-			// autosave is best-effort; the next layout change retries
-		}
-		return;
+		saveTimer = setTimeout(() => save(), SAVE_DELAY_MS);
 	}
 
-	function addComponent(type: ComponentType) {
-		const item = {
-			id: `${type}-${crypto.randomUUID()}`,
-			type,
-			x: 0,
-			y: 0,
-			w: 2,
-			h: 2,
-			min: { w: 1, h: 2 },
-			customDragger: true
-		};
-		const gridItem = {
-			...item,
-			[cols]: gridHelp.item(item)
-		} as GridItem;
-		const position = gridHelp.findSpace(gridItem, items, cols);
-
-		items = [
-			...items,
-			{
-				...gridItem,
-				[cols]: { ...gridItem[cols], ...position }
+	function save({ keepalive = false } = {}) {
+		clearTimeout(saveTimer);
+		if (!unsaved) return saving;
+		unsaved = false;
+		const body = new FormData();
+		body.append('layout', JSON.stringify(items));
+		// one save at a time, in order, so an older layout never lands after a newer one
+		saving = saving.then(async () => {
+			try {
+				const response = await fetch('?/saveLayout', {
+					method: 'POST',
+					body,
+					keepalive,
+					headers: { accept: 'application/json' }
+				});
+				// an action answers 200 with { type: 'failure' } for fail(): the type is what counts
+				const result = deserialize(await response.text());
+				if (!response.ok || result.type !== 'success') throw new Error(`save: ${result.type}`);
+				saveFailed = false;
+			} catch {
+				unsaved = true;
+				saveFailed = true;
 			}
-		];
+		});
+		return saving;
 	}
 
-	function removeComponent(id: string) {
-		items = items.filter((item) => item.id !== id);
+	function retry() {
+		unsaved = true;
+		save();
 	}
 
-	$effect(() => {
-		if (!hasHydrated) {
-			items = toGridItems(data.layout);
-			hasHydrated = true;
-			return;
-		}
-		const layout = cleanLayout();
-		clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => saveLayout(layout), 1000);
-	});
+	function flushOnHide() {
+		if (document.visibilityState === 'hidden' && unsaved) save({ keepalive: true });
+	}
+
+	function add(widget: WidgetDefinition) {
+		const id = `${widget.type}-${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+		const at = findSpace(items, widget.w, widget.h);
+		changed(compactUp([...items, { id, type: widget.type, ...at, w: widget.w, h: widget.h }]));
+		(document.activeElement as HTMLElement | null)?.blur(); // closes the add menu
+	}
+
+	function reset() {
+		confirmingReset = false;
+		changed(defaultLayout(data.admin ?? false));
+		save();
+	}
 </script>
 
 <svelte:head><title>Dashboard · Mira</title></svelte:head>
+<svelte:document onvisibilitychange={flushOnHide} />
 
 {#if !data.authenticated}
 	<div class="mx-auto max-w-2xl px-4 py-20 text-center sm:px-6">
@@ -141,97 +103,99 @@
 	</div>
 {:else}
 	{@const analytics = data.analytics}
-	<div class="mx-auto max-w-full">
+	<div class="mx-auto max-w-full pb-24">
 		{#if data.arcNotice}
 			<div class="mx-2 mt-2 alert alert-warning" role="status">{data.arcNotice}</div>
 		{/if}
-		{#if browser}
-			<Grid
-				bind:items
-				cols={breakpoints}
-				rowHeight={112}
-				gap={[8, 8]}
-				let:dataItem
-				let:movePointerDown
-			>
-				<div
-					class="card relative h-full w-full overflow-hidden border border-base-300 bg-base-100 shadow-sm"
-				>
-					<header
-						class="flex cursor-move items-center justify-between border-b border-base-300 bg-base-200/75 px-4 py-2"
-						role="toolbar"
-						aria-label={`${dataItem.type} widget controls`}
-						tabindex="0"
-						onpointerdown={movePointerDown}
-					>
-						<span class="text-sm font-semibold">{beautifyComponentType(dataItem.type)}</span>
-						<button
-							class="btn btn-circle btn-outline text-error btn-error btn-xs hover:bg-error/25"
-							aria-label={`Remove ${dataItem.type}`}
-							title={`Remove ${dataItem.type}`}
-							onpointerdown={(event) => event.stopPropagation()}
-							onmousedown={(event) => event.stopPropagation()}
-							onclick={() => removeComponent(dataItem.id)}
-						>
-							<IconX size={14} />
-						</button>
-					</header>
-					<div class="card-body h-full p-5">
-						{#if dataItem.type}
-							{#if dataItem.type === 'EndpointPopularity'}
-								<EndpointPopularity endpoints={analytics?.endpointPopularity ?? []} />
-							{:else if dataItem.type === 'RequestChart'}
-								<RequestChart dailyRequests={analytics?.dailyRequests ?? []} />
-							{:else if dataItem.type === 'ResponseTimes'}
-								<ResponseTimes
-									endpoints={analytics?.responseTimes ?? []}
-									medianResponseTimeMs={analytics?.medianResponseTimeMs ?? 0}
-								/>
-							{:else if dataItem.type === 'UserStats'}
-								<UserStats users={data.users ?? []} />
-							{:else if dataItem.type === 'ActiveServers'}
-								<ActiveServers servers={data.servers ?? []} />
-							{:else if dataItem.type === 'ServerStats'}
-								<ServerStats
-									counts={data.brapiTableCounts ?? []}
-									servers={data.servers ?? []}
-									selectedServerId={data.selectedServerId}
-								/>
-							{/if}
-						{/if}
-					</div>
-				</div>
-			</Grid>
+		{#if saveFailed}
+			<div class="mx-2 mt-2 alert alert-error" role="alert">
+				<span>Your layout could not be saved.</span>
+				<button class="btn btn-sm" onclick={retry}>Try again</button>
+			</div>
 		{/if}
+
+		<DashboardGrid {items} {editing} onchange={changed}>
+			{#snippet tile(item)}
+				{#if item.type === 'EndpointPopularity'}
+					<EndpointPopularity endpoints={analytics?.endpointPopularity ?? []} />
+				{:else if item.type === 'RequestChart'}
+					<RequestChart dailyRequests={analytics?.dailyRequests ?? []} />
+				{:else if item.type === 'ResponseTimes'}
+					<ResponseTimes
+						endpoints={analytics?.responseTimes ?? []}
+						medianResponseTimeMs={analytics?.medianResponseTimeMs ?? 0}
+					/>
+				{:else if item.type === 'UserStats'}
+					<UserStats users={data.users ?? []} />
+				{:else if item.type === 'ActiveServers'}
+					<ActiveServers servers={data.servers ?? []} />
+				{:else if item.type === 'ServerStats'}
+					<ServerStats
+						counts={data.brapiTableCounts ?? []}
+						servers={data.servers ?? []}
+						selectedServerId={data.selectedServerId}
+					/>
+				{/if}
+			{/snippet}
+		</DashboardGrid>
 	</div>
 
-	<div class="fab fab-flower">
-		<div tabindex="0" role="button" aria-label="Settings" class="btn btn-circle btn-lg">
-			<IconSettings size={24} />
-		</div>
-
-		<button class="btn fab-main-action btn-circle btn-lg btn-primary" aria-label="Edit dashboard">
-			<IconPencil size={24} />
-		</button>
-
-		<button class="btn btn-circle btn-lg" aria-label="Save layout" onclick={() => saveLayout()}>
-			<IconDeviceFloppy size={24} />
-		</button>
-
-		<div class="dropdown dropdown-end dropdown-top">
-			<button tabindex="0" class="btn btn-circle btn-lg" aria-label="Add component">
-				<IconPlus size={24} />
+	<!-- no edit mode below md: there the dashboard is a plain list -->
+	<div class="fixed right-6 bottom-6 z-40 flex items-center gap-3 max-md:hidden">
+		{#if editing}
+			<button
+				class="btn btn-circle btn-lg"
+				aria-label="Reset to default"
+				title="Reset to default"
+				onclick={() => (confirmingReset = true)}
+			>
+				<IconRestore size={24} />
 			</button>
-			<ul class="menu dropdown-content z-1 mb-3 w-56 rounded-box bg-base-100 p-2 shadow-lg">
-				<li class="menu-title">Add component</li>
-				{#each Object.keys(mappings).filter((t) => data.admin || t !== 'UserStats') as type (type)}
-					<li>
-						<button onclick={() => addComponent(type as ComponentType)}
-							>{beautifyComponentType(type)}</button
-						>
-					</li>
-				{/each}
-			</ul>
-		</div>
+			<div class="dropdown dropdown-end dropdown-top">
+				<button
+					class="btn btn-circle btn-lg"
+					aria-label="Add widget"
+					title={items.length >= MAX_ITEMS ? `At most ${MAX_ITEMS} widgets` : 'Add widget'}
+					disabled={items.length >= MAX_ITEMS}
+				>
+					<IconPlus size={24} />
+				</button>
+				<ul class="menu dropdown-content z-1 mb-3 w-56 rounded-box bg-base-100 p-2 shadow-lg">
+					<li class="menu-title">Add widget</li>
+					{#each availableWidgets(data.admin ?? false) as widget (widget.type)}
+						<li><button onclick={() => add(widget)}>{widget.label}</button></li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
+		<button
+			class="btn btn-circle btn-lg btn-primary"
+			aria-label={editing ? 'Done' : 'Edit dashboard'}
+			title={editing ? 'Done' : 'Edit dashboard'}
+			onclick={() => {
+				editing = !editing;
+				if (!editing) save();
+			}}
+		>
+			{#if editing}<IconCheck size={24} />{:else}<IconPencil size={24} />{/if}
+		</button>
 	</div>
+
+	{#if confirmingReset}
+		<dialog
+			class="modal"
+			aria-labelledby="reset-title"
+			{@attach (dialog) => dialog.showModal()}
+			onclose={() => (confirmingReset = false)}
+		>
+			<div class="modal-box">
+				<h2 id="reset-title" class="text-lg font-bold">Reset the dashboard?</h2>
+				<p class="py-4">The default widgets replace your layout. This cannot be undone.</p>
+				<div class="modal-action">
+					<button class="btn" onclick={() => (confirmingReset = false)}>Cancel</button>
+					<button class="btn btn-primary" onclick={reset}>Reset</button>
+				</div>
+			</div>
+		</dialog>
+	{/if}
 {/if}

@@ -23,9 +23,6 @@ importers:
       '@tabler/icons-svelte-runes':
         specifier: ^3.46.0
         version: 3.46.0(svelte@5.56.8(@typescript-eslint/types@8.65.0))
-      svelte-grid:
-        specifier: ^5.1.2
-        version: 5.1.2
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -2874,9 +2871,6 @@ packages:
       svelte:
         optional: true
 
-  svelte-grid@5.1.2:
-    resolution: {integrity: sha512-Suwgb+L3LALhTyA7z4vn87UOJ+xBY6EeKa6MdWqDv/lZOtQgIZ21ry/I6txIn9IC0p8of4AiOXupkSMcZ+DEug==}
-
   svelte@5.56.8:
     resolution: {integrity: sha512-PY8LOw7xP6c8IOiVqdo0sbbZVYhXRSfklOQLAUyGBKqjTX0wx/z4l/9J+PmBpmlLnxzEb1NqltxQ5/wZme/Cmg==}
     engines: {node: '>=18'}
@@ -5660,8 +5654,6 @@ snapshots:
       semver: 7.8.5
     optionalDependencies:
       svelte: 5.56.8(@typescript-eslint/types@8.65.0)
-
-  svelte-grid@5.1.2: {}
 
   svelte@5.56.8(@typescript-eslint/types@8.65.0):
     dependencies:

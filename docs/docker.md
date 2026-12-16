@@ -24,8 +24,8 @@ How it is put together ([Dockerfile](../Dockerfile)):
   (`pnpm install --prod --ignore-scripts`), `runtime` (copies only `node_modules` from `prod-deps`,
   plus `build/`, `migrate.js`, `worker.js`, `retention.js`, `drizzle/` and `package.json`).
 - **Why a prod `node_modules` at all:** adapter-node leaves everything listed under `dependencies`
-  in `package.json` external. That is `@nfdi4plants/arctrl`, `@tabler/icons-svelte-runes` and
-  `svelte-grid`. Everything else (including `drizzle-orm`, `postgres` and `better-auth`) is bundled
+  in `package.json` external. That is `@nfdi4plants/arctrl` and `@tabler/icons-svelte-runes`.
+  Everything else (including `drizzle-orm`, `postgres` and `better-auth`) is bundled
   into `build/`. The final `node_modules` is therefore small (about 140 MB, mostly arctrl) and has
   no dev tooling (no Playwright, `@better-auth/cli`, drizzle-kit). Anything new added under
   `dependencies` ends up external and in the image; keep build-time libraries in `devDependencies`.
