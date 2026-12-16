@@ -70,7 +70,8 @@ its own `pending|success|failed` status/timestamp/error columns:
 
 1. **Extract** (`extract.ts`) — fetches the ARC's `arc-ro-crate-metadata.json` package from
    PLANTdataHUB (GitLab generic package registry) and the GitLab project's `path`, storing the raw
-   JSON-LD in `ro_crate_staging.raw_ro_crate`.
+   JSON-LD in `ro_crate_staging.raw_ro_crate`. It also downloads every data file the crate's
+   datamaps describe (repository files API, default branch, `lfs=true`) into `ro_crate_data_file`.
 2. **Transform** (`transform.ts`) — parses the staged RO-Crate via `@nfdi4plants/arctrl`
    (`ARC.fromROCrateJsonString`) into ISA objects, then maps ISA → BrAPI entities. This mapping is
    **not hardcoded field-by-field**; it's driven by an SSSOM mapping set (`sssom.tsv`, generated from
@@ -80,13 +81,18 @@ its own `pending|success|failed` status/timestamp/error columns:
    are handled as named accessor/setter functions instead. Read the large comment block at the top of
    `transform.ts` before touching this file — it explains the registry-keying rationale in detail.
    Study-level MIAPPE fields aren't in `sssom.tsv` yet and are still read by hand (comment-name lookup
-   on the ISA study); germplasm/location/program/observation mapping is not yet implemented.
+   on the ISA study); program mapping is not yet implemented. Observations and observation
+   variables are not ISA fields: `observations.ts` reads them from the data files, using the datamap
+   (`datamap.ts`, read from the raw JSON-LD because ARCtrl drops headers/terms/units). Rows are
+   joined to observation units by `row=` selector, then sample name; rows it cannot place are skipped
+   and listed in `ro_crate_staging.import_report`, shown on the ARC page.
 3. **Load** (`load.ts`) — upserts the transform result into the arc-scoped BrAPI tables inside one
    transaction, keyed on `(arc_id, source_id)` via a generic `upsertArcScoped` helper built from
    Drizzle's `onConflictDoUpdate`. Contacts are the one _shared_ (non-arc-scoped) entity and dedupe
    globally by ORCID → email → (name, institute), one at a time, since a batched upsert has no
    reliable way to correlate returned rows back to input rows when multiple contacts share no
-   identifier.
+   identifier. Trait, method, scale and observation variable are arc-scoped too (a variable PUI is
+   what lets a client merge across ARCs; MIRA never does).
 
 Each step can be re-run independently (`resetDownstream` clears transform/load status so a step can be
 retried without re-extracting), and the pipeline is invoked per-ARC from `src/routes/arcs/[id]/`.

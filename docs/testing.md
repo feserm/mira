@@ -92,11 +92,15 @@ suites cannot be skipped silently. Test-support files are never imported by app 
 `CLAUDE.md` says germplasm, location and observation-unit mapping are missing; that is out of date:
 Transform and Load handle Germplasm, Location and ObservationUnit. What is really missing:
 
-- Observations, observation variables, images and events: `transformRoCrate` always returns empty arrays.
+- Images and events: `transformRoCrate` always returns empty arrays.
+- Observations come only from delimited-text data files (CSV/TSV); `.xlsx` data files are reported as
+  unsupported. `observations/table`, the `search/*` endpoints and an observation's `season` are not
+  implemented.
 - Program: `trial.programId` is never set; `programName` is always null in BrAPI output.
-- Seasons, study to observation-variable links, crossing projects, pedigree, seed lots, samples.
+- Seasons, crossing projects, pedigree, seed lots, samples.
 - BrAPI endpoints beyond `serverinfo`, `trials`, `studies`, `locations`, `observationunits`,
-  `germplasm` and `germplasm/{id}/mcpd` (no `variables`, `observations`, `images`, `events`, ...).
+  `observations` (+ `/{id}`), `variables` (+ `/{id}`), `germplasm` and `germplasm/{id}/mcpd` (no
+  `images`, `events`, ...).
 - No test of the web UI (`/arcs`), of token refresh against GitLab, or of PgBouncer.
 
 ## 7. Bugs found while writing the tests
@@ -114,7 +118,9 @@ Five of the six were fixed after the first green CI run; the decisions are recor
 
 `src/lib/server/test-support/fixtures/phenosphere-ro-crate.json` is the IPK Phenosphere maize benchmark ARC (4380 graph nodes, 7 studies, 11 accessions, 1035 observation units). The e-mail addresses and ORCIDs of its two registered contacts are replaced by placeholders; everything else is as exported, and a test fails if a real address comes back. `etl/golden.test.ts` transforms it (about 4 s, so the tests share one run) and, against Postgres, loads it, re-imports it with unchanged counts and row ids, and prunes a removed study.
 
-Not covered by this crate: observations, observation variables, images and events (Transform emits none from it yet).
+`fixtures/phenosphere-phenotyping2016.txt` is the phenotyping2016 assay's data file, byte for byte as published with the paper (`.gitattributes` keeps its CRLF line endings, so its SHA-256 matches the one the crate states). With it the golden test checks the datamap reading (four variables, the leaf-number term that only two of seven datamaps give), the row join (all 3410 rows match only after leaving out the year the ISA sample names carry: `ZEA 851-2016-2-1` against `ZEA 851-2-1` in the file), the value normalisation against hand-checked rows, and loads the 11,660 observations. The other six assays' files are not in the repository; they are reported as not downloaded.
+
+Not covered by this crate: images and events (Transform emits none from it yet).
 
 ## 9. ARC access (S2.4b)
 
