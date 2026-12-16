@@ -55,7 +55,7 @@ export const breedingMethod = pgTable('breeding_method', {
 export const germplasm = pgTable('germplasm', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	germplasmName: text('germplasm_name').notNull(),
-	germplasmPui: text('germplasm_pui').notNull().unique(),
+	germplasmPui: text('germplasm_pui').unique(),
 	defaultDisplayName: text('default_display_name'),
 	accessionNumber: text('accession_number'),
 	acquisitionDate: date('acquisition_date'),
@@ -63,7 +63,7 @@ export const germplasm = pgTable('germplasm', {
 	biologicalStatusOfAccessionDescription: text('biological_status_of_accession_description'),
 	breedingMethodId: uuid('breeding_method_id').references(() => breedingMethod.id),
 	collection: text('collection'),
-	commonCropName: text('common_crop_name').notNull(),
+	commonCropName: text('common_crop_name'),
 	countryOfOriginCode: text('country_of_origin_code'),
 	documentationUrl: text('documentation_url'),
 	genus: text('genus'),

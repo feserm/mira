@@ -1,9 +1,9 @@
 /** Endpoint-specific behaviour: fields, filters, sorting and the BrAPI shapes. Cross-cutting rules
  *  (auth, [repo], envelope, pagination, ARC isolation) are in contract.test.ts. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { contact, germplasm, location, study } from '$lib/server/db/schema';
-import { REPOS, seedBrapiFixture } from '$lib/server/test-support/brapi-fixture';
+import { and, eq } from 'drizzle-orm';
+import { contact, germplasm, location, observationUnit, study } from '$lib/server/db/schema';
+import { ARC_IDS, REPOS, seedBrapiFixture } from '$lib/server/test-support/brapi-fixture';
 import { callBrapi, type BrapiHandler } from '$lib/server/test-support/brapi-event';
 import { useTestDb } from '$lib/server/test-support/db-mock';
 import { stubGitlab } from '$lib/server/test-support/gitlab-stub';
@@ -51,6 +51,15 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 	) => callBrapi(handler, { repo, query });
 	const data = async (handler: BrapiHandler, query = {}, repo: string = REPOS.alpha) =>
 		(await get(handler, query, repo)).body.result.data;
+	/** The germplasm one ARC's observation units use, by accession name (the fixture states no PUIs). */
+	const germplasmOf = async (arc: keyof typeof ARC_IDS, name: string) => {
+		const [row] = await t.db
+			.select({ id: germplasm.id })
+			.from(germplasm)
+			.innerJoin(observationUnit, eq(observationUnit.germplasmId, germplasm.id))
+			.where(and(eq(observationUnit.arcId, ARC_IDS[arc]), eq(germplasm.germplasmName, name)));
+		return row;
+	};
 
 	describe('GET /trials', () => {
 		it("returns the ARC's trial with the BrAPI trial fields", async () => {
@@ -206,10 +215,7 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			const [site] = await t.db.select().from(location).where(eq(location.name, 'Site X'));
 			const atSite = await data(studiesGET, { locationDbId: site.id });
 			expect(atSite.map((s: { studyCode: string }) => s.studyCode)).toEqual(['S1']);
-			const [seedA] = await t.db
-				.select()
-				.from(germplasm)
-				.where(eq(germplasm.germplasmPui, '1:Seed-A'));
+			const seedA = await germplasmOf('alpha', 'Seed-A');
 			expect(
 				(await data(studiesGET, { germplasmDbId: seedA.id })).map(
 					(s: { studyCode: string }) => s.studyCode
@@ -280,10 +286,7 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			expect(await data(observationUnitsGET, { observationUnitLevelName: 'plant' })).toHaveLength(
 				0
 			);
-			const [seedB] = await t.db
-				.select()
-				.from(germplasm)
-				.where(eq(germplasm.germplasmPui, '1:Seed-B'));
+			const seedB = await germplasmOf('alpha', 'Seed-B');
 			const forSeedB = await data(observationUnitsGET, { germplasmDbId: seedB.id });
 			expect(forSeedB.map((u: { observationUnitName: string }) => u.observationUnitName)).toEqual([
 				'Plot-2'
@@ -409,14 +412,15 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 	});
 
 	describe('GET /germplasm', () => {
-		it("returns the ARC's germplasm with taxonomy and PUI", async () => {
+		it("returns the ARC's germplasm with taxonomy, and null for what the ARC does not state", async () => {
 			const rows = await data(germplasmGET, {});
 			const byName = Object.fromEntries(
 				rows.map((g: { germplasmName: string }) => [g.germplasmName, g])
 			);
 			expect(Object.keys(byName).sort()).toEqual(['Seed-A', 'Seed-B']);
 			expect(byName['Seed-A']).toMatchObject({
-				germplasmPUI: '1:Seed-A',
+				germplasmPUI: null,
+				commonCropName: null,
 				genus: 'Zea',
 				species: 'mays',
 				donors: [],
@@ -426,14 +430,17 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 		});
 
 		it("does not show another ARC's germplasm even when the accession name is the same", async () => {
-			// gamma also has a "Seed-A" (PUI 3:Seed-A); alpha must only ever see its own
-			const puis = (await data(germplasmGET)).map((g: { germplasmPUI: string }) => g.germplasmPUI);
-			expect(puis.sort()).toEqual(['1:Seed-A', '1:Seed-B']);
-			expect(
-				(await data(germplasmGET, {}, REPOS.gamma)).map(
-					(g: { germplasmPUI: string }) => g.germplasmPUI
-				)
-			).toEqual(['3:Seed-A']);
+			// gamma also has a "Seed-A"; alpha must only ever see its own
+			const ids = (rows: { germplasmDbId: string }[]) => rows.map((g) => g.germplasmDbId).sort();
+			expect(ids(await data(germplasmGET))).toEqual(
+				[
+					(await germplasmOf('alpha', 'Seed-A')).id,
+					(await germplasmOf('alpha', 'Seed-B')).id
+				].sort()
+			);
+			expect(ids(await data(germplasmGET, {}, REPOS.gamma))).toEqual([
+				(await germplasmOf('gamma', 'Seed-A')).id
+			]);
 		});
 
 		it('filters by name, genus, species and binomial name', async () => {

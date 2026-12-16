@@ -37,8 +37,9 @@ both writer and reader. Real PLANTdataHUB ARCs are not in the repo. A real, anon
 session F lists it as input); the tests take their crate from one function, so adding it is a small
 change.
 
-Network: Transform looks up a crop's common name at NCBI. Tests stub `fetch` so no test touches the
-network.
+Network: Transform makes no outbound calls ([ADR 0005](adr/0005-faithful-arc-view.md)).
+`transform.test.ts` replaces `fetch` with a spy that throws and asserts it is never called. Suites that
+run Extract stub PLANTdataHUB, so no test touches the network.
 
 ## 2. Layers and what each proves
 
@@ -108,7 +109,7 @@ Transform and Load handle Germplasm, Location and ObservationUnit. What is reall
 Five of the six were fixed after the first green CI run; the decisions are recorded here.
 
 - **Open, accepted:** investigation submission and public-release dates never reach `datasetAuthorships`. ARCtrl 3.2.0 does not round-trip them through the RO-Crate, so this is an upstream limitation. The `it.fails` in `transform.test.ts` stays as a tripwire: when an ARCtrl upgrade fixes it, the test goes red and `.fails` comes off.
-- **Fixed:** the NCBI crop-name lookup sends the binomial (genus + species) instead of the species epithet. `transform.test.ts`
+- **Fixed:** the NCBI crop-name lookup sends the binomial (genus + species) instead of the species epithet. `transform.test.ts` (The lookup itself was removed later, see [ADR 0005](adr/0005-faithful-arc-view.md).)
 - **Fixed:** a contact that gains an ORCID between imports updates its email row instead of failing with a duplicate key. A contact that only gains an email after being identified by name + institute is not covered. `load.test.ts`
 - **Fixed (by decision):** Load prunes. After the upserts it deletes the ARC's studies, observation units, observations, images and events that are no longer in the ARC, and the trial and study contact links that are gone. Contacts, locations and germplasm are shared and never deleted. `load.test.ts`
 - **Fixed:** `/serverinfo` lists `germplasm` and `germplasm/{germplasmDbId}/mcpd`; a test derives the expected list from the route directories. `endpoints.test.ts`

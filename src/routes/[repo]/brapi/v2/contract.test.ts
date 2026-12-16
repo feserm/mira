@@ -239,7 +239,8 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only r
 				germplasmDbId: id,
 				genus: 'Zea',
 				species: 'mays',
-				germplasmPUI: '1:Seed-A'
+				germplasmPUI: null,
+				commonCropName: null
 			});
 		});
 
