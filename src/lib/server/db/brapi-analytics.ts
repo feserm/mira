@@ -4,15 +4,18 @@ import {
 	cross,
 	crossingProject,
 	event,
+	germplasm,
 	image,
+	location,
 	observation,
 	observationUnit,
 	pedigreeNode,
 	plannedCross,
+	program,
+	season,
 	seedLot,
 	study,
 	studyObservationVariable,
-	studySeason,
 	trial
 } from './schema';
 
@@ -32,7 +35,11 @@ type ArcScopedTable =
 	| typeof cross
 	| typeof plannedCross
 	| typeof pedigreeNode
-	| typeof seedLot;
+	| typeof seedLot
+	| typeof germplasm
+	| typeof location
+	| typeof program
+	| typeof season;
 
 const arcScopedTables = [
 	['Trials', trial],
@@ -45,49 +52,18 @@ const arcScopedTables = [
 	['Planned crosses', plannedCross],
 	['Pedigree nodes', pedigreeNode],
 	['Images', image],
-	['Events', event]
+	['Events', event],
+	// Per ARC since ADR 0005: a PUI or site used by two readable ARCs counts once per ARC, as served.
+	['Germplasm', germplasm],
+	['Locations', location],
+	['Programs', program],
+	['Seasons', season]
 ] as const satisfies readonly [string, ArcScopedTable][];
 
-/** Shared reference tables that no ARC owns. A row is counted for a viewer only if it is referenced by
- *  an ARC the viewer can read (the same membership the BrAPI list endpoints use), so a count never
- *  includes rows that only an inaccessible ARC brought in. Tables with no such link today (breeding
- *  methods, traits, methods, scales, ontologies, lists, people, germplasm attributes) are not shown
- *  to anyone: a global count of them would include inaccessible ARCs. Add one here together with the
- *  way to attribute its rows to an ARC. */
-const sharedTables = [
-	[
-		'Germplasm',
-		(arcIds: number[]) =>
-			db
-				.select({ count: countDistinct(observationUnit.germplasmId) })
-				.from(observationUnit)
-				.where(inArray(observationUnit.arcId, arcIds))
-	],
-	[
-		'Locations',
-		(arcIds: number[]) =>
-			db
-				.select({ count: countDistinct(study.locationId) })
-				.from(study)
-				.where(inArray(study.arcId, arcIds))
-	],
-	[
-		'Programs',
-		(arcIds: number[]) =>
-			db
-				.select({ count: countDistinct(trial.programId) })
-				.from(trial)
-				.where(inArray(trial.arcId, arcIds))
-	],
-	[
-		'Seasons',
-		(arcIds: number[]) =>
-			db
-				.select({ count: countDistinct(studySeason.seasonId) })
-				.from(studySeason)
-				.innerJoin(study, eq(studySeason.studyId, study.id))
-				.where(inArray(study.arcId, arcIds))
-	],
+/** Counted through the studies that measure them. Traits, methods and scales, and the tables
+ *  Transform does not populate yet (breeding methods, ontologies, lists, people, germplasm
+ *  attributes), are not shown. */
+const studyLinkedTables = [
 	[
 		'Observation variables',
 		(arcIds: number[]) =>
@@ -103,7 +79,7 @@ const sharedTables = [
  *  `dashboard-access.ts`). No ARC, no rows: every count is 0 and nothing is queried. */
 export async function getBrapiTableCounts(arcIds: number[]): Promise<BrapiTableCount[]> {
 	if (arcIds.length === 0) {
-		return [...arcScopedTables, ...sharedTables].map(([name]) => ({ name, count: 0 }));
+		return [...arcScopedTables, ...studyLinkedTables].map(([name]) => ({ name, count: 0 }));
 	}
 
 	const counts = await Promise.all(
@@ -116,12 +92,12 @@ export async function getBrapiTableCounts(arcIds: number[]): Promise<BrapiTableC
 		})
 	);
 
-	const sharedCounts = await Promise.all(
-		sharedTables.map(async ([name, query]) => {
+	const linkedCounts = await Promise.all(
+		studyLinkedTables.map(async ([name, query]) => {
 			const [row] = await query(arcIds);
 			return { name, count: Number(row.count) };
 		})
 	);
 
-	return [...counts, ...sharedCounts];
+	return [...counts, ...linkedCounts];
 }

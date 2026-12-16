@@ -34,29 +34,34 @@ export const GET: RequestHandler = async (event) => {
 	const externalReferenceId = params.get('externalReferenceId');
 	const externalReferenceSource = params.get('externalReferenceSource');
 
-	// `location` isn't arc-scoped (it's a globally-deduped reference table - see
-	// upsertLocation in load.ts), so membership in this ARC is defined by being referenced
-	// from one of the ARC's studies. commonCropName/programDbId live on study/trial rather
-	// than location, so they narrow this same subquery instead of a separate join.
-	const arcLocationIds = db
-		.select({ locationId: study.locationId })
-		.from(study)
-		.leftJoin(trial, eq(study.trialId, trial.id))
-		.where(
-			and(
-				eq(study.arcId, arcId),
-				isNotNull(study.locationId),
-				commonCropName ? eq(study.commonCropName, commonCropName) : undefined,
-				programDbId ? eq(trial.programId, programDbId) : undefined
-			)
-		);
+	// Locations are per ARC (docs/adr/0005-faithful-arc-view.md). commonCropName/programDbId live on
+	// study/trial rather than location, so they narrow through the ARC's studies.
+	const byStudy =
+		commonCropName || programDbId
+			? inArray(
+					location.id,
+					db
+						.select({ locationId: study.locationId })
+						.from(study)
+						.leftJoin(trial, eq(study.trialId, trial.id))
+						.where(
+							and(
+								eq(study.arcId, arcId),
+								isNotNull(study.locationId),
+								commonCropName ? eq(study.commonCropName, commonCropName) : undefined,
+								programDbId ? eq(trial.programId, programDbId) : undefined
+							)
+						)
+				)
+			: undefined;
 
 	const externalReferenceFilter: Record<string, string> = {};
 	if (externalReferenceId) externalReferenceFilter.referenceId = externalReferenceId;
 	if (externalReferenceSource) externalReferenceFilter.referenceSource = externalReferenceSource;
 
 	const where = and(
-		inArray(location.id, arcLocationIds),
+		eq(location.arcId, arcId),
+		byStudy,
 		locationDbId ? eq(location.id, locationDbId) : undefined,
 		locationName ? eq(location.name, locationName) : undefined,
 		locationType ? eq(location.locationType, locationType) : undefined,
@@ -64,7 +69,10 @@ export const GET: RequestHandler = async (event) => {
 		parentLocationName
 			? inArray(
 					location.parentLocationId,
-					db.select({ id: location.id }).from(location).where(eq(location.name, parentLocationName))
+					db
+						.select({ id: location.id })
+						.from(location)
+						.where(and(eq(location.arcId, arcId), eq(location.name, parentLocationName)))
 				)
 			: undefined,
 		Object.keys(externalReferenceFilter).length
@@ -76,7 +84,13 @@ export const GET: RequestHandler = async (event) => {
 		db
 			.select({ location, parentLocationName: parentLocation.name })
 			.from(location)
-			.leftJoin(parentLocation, eq(location.parentLocationId, parentLocation.id))
+			.leftJoin(
+				parentLocation,
+				and(
+					eq(location.parentLocationId, parentLocation.id),
+					eq(parentLocation.arcId, location.arcId)
+				)
+			)
 			.where(where)
 			.orderBy(asc(location.id))
 			.limit(pageSize)

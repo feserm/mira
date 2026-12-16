@@ -14,7 +14,7 @@ import {
 	placeholderWithoutDb,
 	type DmlTestDb
 } from '$lib/server/test-support/dml-db';
-import { resetData, tableCounts, withoutGermplasm } from '$lib/server/test-support/seed';
+import { resetData, tableCounts } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
 import { executeJob } from './execute';
 import { enqueue, getLatestJob, type JobKind } from './queue';
@@ -123,10 +123,9 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 		return (await getLatestJob(t.db, ARC_ID))!;
 	}
 
-	/** Row counts of the imported data: every table except the job history, which grows per job, and
-	 *  germplasm (interim, see withoutGermplasm). */
+	/** Row counts of the imported data: every table except the job history, which grows per job. */
 	const entityCounts = async () => {
-		const counts = withoutGermplasm(await tableCounts(t.db));
+		const counts = await tableCounts(t.db);
 		delete counts.etl_job;
 		return counts;
 	};

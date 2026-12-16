@@ -85,18 +85,11 @@ export const ENTITY_TABLES = [
 	'observation'
 ];
 
-/** Interim, until germplasm is arc-scoped (ADR 0005): a germplasm with no PUI
- *  has no conflict key in Load's global upsert, so every re-import adds a germplasm row. Tests that
- *  compare two imports leave the germplasm table out through this. */
-export function withoutGermplasm<T>(byTable: Record<string, T>): Record<string, T> {
-	return Object.fromEntries(Object.entries(byTable).filter(([table]) => table !== 'germplasm'));
-}
-
 /** Removes everything a test may have written (the DML role cannot TRUNCATE), keeping the seeded
  *  user. Fails if any other table still has rows, so a new table cannot silently leak between tests. */
 export async function resetData(db: AppDb): Promise<void> {
-	// Deleting the staging rows cascades to every arc-scoped table.
-	for (const table of ['ro_crate_staging', 'etl_job', 'contact', 'location', 'germplasm']) {
+	// Deleting the staging rows cascades to every BrAPI table (all of them are per ARC).
+	for (const table of ['ro_crate_staging', 'etl_job']) {
 		await db.execute(sql.raw(`delete from ${quote(table)}`));
 	}
 	const leftovers = Object.entries(await tableCounts(db)).filter(

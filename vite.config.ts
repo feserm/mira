@@ -25,6 +25,11 @@ export default defineConfig({
 			}
 		})
 	],
+	// ECharts is imported dynamically (RequestChart): without this, Vite finds it only on first use, bundles it
+	// and reloads the page, which loses a browser test in progress and the first dashboard view in `pnpm dev`
+	optimizeDeps: {
+		include: ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers']
+	},
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

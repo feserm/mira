@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { germplasm, observationUnit } from '$lib/server/db/schema';
+import { germplasm } from '$lib/server/db/schema';
 import { resolveReadableArc } from '$lib/server/brapi/arc';
 import type { GermplasmMcpd, StorageTypeCode } from '$lib/types/brapi/germplasm';
 import { brapiJson, brapiSingleResponse, isDbId } from '$lib/server/brapi/response';
@@ -15,23 +15,11 @@ export const GET: RequestHandler = async (event) => {
 	const { germplasmDbId } = event.params;
 	if (!isDbId(germplasmDbId)) error(404, `Unknown germplasmDbId: "${germplasmDbId}"`);
 
-	// `germplasm` isn't arc-scoped (see the germplasm list endpoint), so membership in this ARC
-	// is defined by being referenced from one of the ARC's observation units.
+	// A germplasmDbId of another ARC is a 404, the same as an unknown one.
 	const [row] = await db
 		.select({ germplasm })
 		.from(germplasm)
-		.where(
-			and(
-				eq(germplasm.id, germplasmDbId),
-				inArray(
-					germplasm.id,
-					db
-						.select({ germplasmId: observationUnit.germplasmId })
-						.from(observationUnit)
-						.where(and(eq(observationUnit.arcId, arcId), isNotNull(observationUnit.germplasmId)))
-				)
-			)
-		);
+		.where(and(eq(germplasm.id, germplasmDbId), eq(germplasm.arcId, arcId)));
 
 	if (!row) error(404, `Unknown germplasmDbId: "${germplasmDbId}"`);
 

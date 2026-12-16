@@ -40,57 +40,73 @@ export const parentType = pgEnum('parent_type', ['MALE', 'FEMALE', 'SELF', 'POPU
 
 export const plannedCrossStatus = pgEnum('planned_cross_status', ['TODO', 'DONE', 'SKIPPED']);
 
-export const breedingMethod = pgTable('breeding_method', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	abbreviation: text('abbreviation'),
-	breedingMethodName: text('breeding_method_name').unique(),
-	description: text('description'),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const breedingMethod = pgTable(
+	'breeding_method',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		abbreviation: text('abbreviation'),
+		breedingMethodName: text('breeding_method_name'),
+		description: text('description'),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
-export const germplasm = pgTable('germplasm', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	germplasmName: text('germplasm_name').notNull(),
-	germplasmPui: text('germplasm_pui').unique(),
-	defaultDisplayName: text('default_display_name'),
-	accessionNumber: text('accession_number'),
-	acquisitionDate: date('acquisition_date'),
-	biologicalStatusOfAccessionCode: text('biological_status_of_accession_code'),
-	biologicalStatusOfAccessionDescription: text('biological_status_of_accession_description'),
-	breedingMethodId: uuid('breeding_method_id').references(() => breedingMethod.id),
-	collection: text('collection'),
-	commonCropName: text('common_crop_name'),
-	countryOfOriginCode: text('country_of_origin_code'),
-	documentationUrl: text('documentation_url'),
-	genus: text('genus'),
-	germplasmPreprocessing: text('germplasm_preprocessing'),
-	instituteCode: text('institute_code'),
-	instituteName: text('institute_name'),
-	pedigree: text('pedigree'),
-	seedSource: text('seed_source'),
-	seedSourceDescription: text('seed_source_description'),
-	species: text('species'),
-	speciesAuthority: text('species_authority'),
-	subtaxa: text('subtaxa'),
-	subtaxaAuthority: text('subtaxa_authority'),
-	donors: jsonb('donors').$type<Donor[]>(),
-	storageTypes: jsonb('storage_types').$type<StorageType[]>(),
-	synonyms: jsonb('synonyms').$type<GermplasmSynonym[]>(),
-	taxonIds: jsonb('taxon_ids').$type<TaxonId[]>(),
-	germplasmOrigin: jsonb('germplasm_origin').$type<GermplasmOrigin[]>(),
-	mcpd: jsonb('mcpd').$type<GermplasmMcpd>(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const germplasm = pgTable(
+	'germplasm',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		germplasmName: text('germplasm_name').notNull(),
+		germplasmPui: text('germplasm_pui'),
+		defaultDisplayName: text('default_display_name'),
+		accessionNumber: text('accession_number'),
+		acquisitionDate: date('acquisition_date'),
+		biologicalStatusOfAccessionCode: text('biological_status_of_accession_code'),
+		biologicalStatusOfAccessionDescription: text('biological_status_of_accession_description'),
+		breedingMethodId: uuid('breeding_method_id').references(() => breedingMethod.id),
+		collection: text('collection'),
+		commonCropName: text('common_crop_name'),
+		countryOfOriginCode: text('country_of_origin_code'),
+		documentationUrl: text('documentation_url'),
+		genus: text('genus'),
+		germplasmPreprocessing: text('germplasm_preprocessing'),
+		instituteCode: text('institute_code'),
+		instituteName: text('institute_name'),
+		pedigree: text('pedigree'),
+		seedSource: text('seed_source'),
+		seedSourceDescription: text('seed_source_description'),
+		species: text('species'),
+		speciesAuthority: text('species_authority'),
+		subtaxa: text('subtaxa'),
+		subtaxaAuthority: text('subtaxa_authority'),
+		donors: jsonb('donors').$type<Donor[]>(),
+		storageTypes: jsonb('storage_types').$type<StorageType[]>(),
+		synonyms: jsonb('synonyms').$type<GermplasmSynonym[]>(),
+		taxonIds: jsonb('taxon_ids').$type<TaxonId[]>(),
+		germplasmOrigin: jsonb('germplasm_origin').$type<GermplasmOrigin[]>(),
+		mcpd: jsonb('mcpd').$type<GermplasmMcpd>(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
 export const crossingProject = pgTable(
 	'crossing_project',
@@ -312,42 +328,50 @@ export const seedLotTransaction = pgTable(
 	(table) => [unique().on(table.arcId, table.sourceId)]
 );
 
-export const germplasmAttribute = pgTable('germplasm_attribute', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	attributeName: text('attribute_name').notNull(),
-	attributeCategory: text('attribute_category'),
-	attributePui: text('attribute_pui').unique(),
-	attributeDescription: text('attribute_description'),
-	commonCropName: text('common_crop_name'),
-	contextOfUse: jsonb('context_of_use').$type<string[]>(),
-	defaultValue: text('default_value'),
-	documentationUrl: text('documentation_url'),
-	growthStage: text('growth_stage'),
-	institution: text('institution'),
-	language: text('language'),
-	scientist: text('scientist'),
-	status: text('status'),
-	submissionTimestamp: timestamp('submission_timestamp'),
-	synonyms: jsonb('synonyms').$type<string[]>(),
-	traitId: uuid('trait_id')
-		.notNull()
-		.references(() => trait.id),
-	methodId: uuid('method_id')
-		.notNull()
-		.references(() => method.id),
-	scaleId: uuid('scale_id')
-		.notNull()
-		.references(() => scale.id),
-	ontologyId: uuid('ontology_id').references(() => ontology.id),
-	ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const germplasmAttribute = pgTable(
+	'germplasm_attribute',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		attributeName: text('attribute_name').notNull(),
+		attributeCategory: text('attribute_category'),
+		attributePui: text('attribute_pui'),
+		attributeDescription: text('attribute_description'),
+		commonCropName: text('common_crop_name'),
+		contextOfUse: jsonb('context_of_use').$type<string[]>(),
+		defaultValue: text('default_value'),
+		documentationUrl: text('documentation_url'),
+		growthStage: text('growth_stage'),
+		institution: text('institution'),
+		language: text('language'),
+		scientist: text('scientist'),
+		status: text('status'),
+		submissionTimestamp: timestamp('submission_timestamp'),
+		synonyms: jsonb('synonyms').$type<string[]>(),
+		traitId: uuid('trait_id')
+			.notNull()
+			.references(() => trait.id),
+		methodId: uuid('method_id')
+			.notNull()
+			.references(() => method.id),
+		scaleId: uuid('scale_id')
+			.notNull()
+			.references(() => scale.id),
+		ontologyId: uuid('ontology_id').references(() => ontology.id),
+		ontologyReference: jsonb('ontology_reference').$type<OntologyReference>(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
 export const germplasmAttributeValue = pgTable(
 	'germplasm_attribute_value',

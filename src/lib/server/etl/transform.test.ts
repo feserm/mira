@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getCrosswalk, transformRoCrate } from './transform';
 import {
 	arcSpec,
+	GREENHOUSE_COMMENTS,
 	POE,
 	QUILL,
 	ROE,
@@ -142,13 +143,43 @@ describe('transformRoCrate', () => {
 		it('builds a location only for studies that carry site fields, and links it to that study', async () => {
 			const { locations, studyLocations } = await transform();
 			expect(locations).toHaveLength(1);
-			expect(studyLocations.map((l) => l.studySourceId)).toEqual(['S1']);
-			expect(studyLocations[0].location).toBe(locations[0]); // same object: Load relies on identity
 			expect(locations[0]).toMatchObject({
+				arcId: ARC_ID,
+				sourceId: 'Site X|Example Institute',
 				name: 'Site X',
 				instituteName: 'Example Institute',
 				countryName: 'Germany'
 			});
+			expect(studyLocations).toEqual([
+				{ studySourceId: 'S1', locationSourceId: 'Site X|Example Institute' }
+			]);
+		});
+
+		it('makes two studies at the same site one location, linked to both', async () => {
+			const spec = arcSpec();
+			spec.studies[1] = { ...spec.studies[1], comments: GREENHOUSE_COMMENTS };
+			const { locations, studyLocations, report } = await transform(spec);
+			expect(locations.map((l) => l.sourceId)).toEqual(['Site X|Example Institute']);
+			expect(studyLocations.map((l) => [l.studySourceId, l.locationSourceId])).toEqual([
+				['S1', 'Site X|Example Institute'],
+				['S2', 'Site X|Example Institute']
+			]);
+			expect(report.warnings).toEqual([]);
+		});
+
+		it('reports one site described two ways, and imports the last description', async () => {
+			const spec = arcSpec();
+			spec.studies[1] = {
+				...spec.studies[1],
+				comments: { ...GREENHOUSE_COMMENTS, 'Geographic location (country)': 'Austria' }
+			};
+			const { locations, report } = await transform(spec);
+			expect(locations).toHaveLength(1);
+			expect(locations[0].countryName).toBe('Austria');
+			expect(report.warnings).toEqual([
+				'Location "Site X|Example Institute" appears more than once with different countryName; ' +
+					'the last occurrence was imported.'
+			]);
 		});
 
 		it('writes coordinates as GeoJSON [longitude, latitude] (and altitude when given)', async () => {
@@ -168,36 +199,73 @@ describe('transformRoCrate', () => {
 	});
 
 	describe('contacts', () => {
-		it('maps investigation contacts, with and without ORCID and e-mail', async () => {
+		const RICH = 'orcid:0000-0001-2345-6789';
+		const PAT = 'email:pat.poe@example.org';
+		const QUINN = 'name:Quinn Quill|Sample Station';
+		const ONA = 'orcid:0000-0002-0000-0001';
+
+		it('maps each person once per ARC, identified by ORCID, else e-mail, else name + institute', async () => {
 			const { contacts } = await transform();
 			expect(contacts).toEqual([
 				{
+					arcId: ARC_ID,
+					sourceId: RICH,
 					name: 'Rich Roe',
 					email: ROE.email,
 					orcid: ROE.orcid,
 					type: 'Principal investigator',
 					instituteName: 'Example Institute'
 				},
-				{ name: 'Pat Poe', email: POE.email, instituteName: 'Example Institute' },
-				{ name: 'Quinn Quill', instituteName: QUILL.affiliation }
+				{
+					arcId: ARC_ID,
+					sourceId: PAT,
+					name: 'Pat Poe',
+					email: POE.email,
+					instituteName: 'Example Institute'
+				},
+				{ arcId: ARC_ID, sourceId: QUINN, name: 'Quinn Quill', instituteName: QUILL.affiliation },
+				{
+					arcId: ARC_ID,
+					sourceId: ONA,
+					name: 'Ona Orc',
+					orcid: ONA.slice(6),
+					instituteName: 'Example Institute'
+				}
 			]);
-			// absent identifiers are absent, so Load's "name + institute" tier can recognise them
+			// absent identifiers stay absent: nothing is filled in
 			expect(contacts[2].email ?? null).toBeNull();
 			expect(contacts[2].orcid ?? null).toBeNull();
 		});
 
-		it('links study contacts to their study by identifier, including one contact in two places', async () => {
-			const { studyContacts, contacts } = await transform();
-			expect(studyContacts.map((c) => [c.studySourceId, c.contact.name])).toEqual([
-				['S1', 'Rich Roe'],
-				['S1', 'Ona Orc'],
-				['S2', 'Pat Poe']
+		it('links investigation contacts to the trial and study contacts to their study, by sourceId', async () => {
+			const { trialContacts, studyContacts } = await transform();
+			expect(trialContacts).toEqual([RICH, PAT, QUINN]);
+			// Rich is on the investigation and on S1, Pat on the investigation and S2: one row each
+			expect(studyContacts.map((c) => [c.studySourceId, c.contactSourceId])).toEqual([
+				['S1', RICH],
+				['S1', ONA],
+				['S2', PAT]
 			]);
-			// Rich is both an investigation and a study contact; the identity is the same
-			expect(studyContacts[0].contact.orcid).toBe(contacts[0].orcid);
-			// an ORCID without e-mail
-			expect(studyContacts[1].contact).toMatchObject({ orcid: '0000-0002-0000-0001' });
-			expect(studyContacts[1].contact.email ?? null).toBeNull();
+		});
+
+		// One ORCID is one Person node in the RO-Crate, so ORCID listings can't disagree once
+		// serialised. The same e-mail under two spellings of a name can: two nodes, one sourceId.
+		it('reports a person listed twice with different details, and imports the last listing', async () => {
+			const spec = arcSpec();
+			const patricia = { ...POE, firstName: 'Patricia', affiliation: 'Elsewhere' };
+			spec.studies[1] = { ...spec.studies[1], contacts: [patricia] };
+			const { contacts, report } = await transform(spec);
+			expect(contacts.filter((c) => c.sourceId === PAT)).toEqual([
+				expect.objectContaining({ name: 'Patricia Poe', instituteName: 'Elsewhere' })
+			]);
+			expect(report.warnings).toEqual([
+				`Contact "${PAT}" appears more than once with different name, instituteName; ` +
+					'the last occurrence was imported.'
+			]);
+		});
+
+		it('reports nothing when the repeated listings agree', async () => {
+			expect((await transform()).report.warnings).toEqual([]);
 		});
 	});
 
@@ -207,6 +275,14 @@ describe('transformRoCrate', () => {
 			expect(germplasm.map((g) => [g.germplasmName, g.genus, g.species])).toEqual([
 				['Seed-A', 'Zea', 'mays'],
 				['Seed-B', 'Hordeum', 'vulgare']
+			]);
+		});
+
+		it("identifies germplasm within the ARC by the material's source name", async () => {
+			const { germplasm } = await transform();
+			expect(germplasm.map((g) => [g.arcId, g.sourceId])).toEqual([
+				[ARC_ID, 'Seed-A'],
+				[ARC_ID, 'Seed-B']
 			]);
 		});
 
@@ -253,10 +329,10 @@ describe('transformRoCrate', () => {
 		it('links each observation unit to the germplasm it grew from, and to its study', async () => {
 			const r = await transform();
 			const byUnit = new Map(
-				r.observationUnitGermplasm.map((l) => [l.observationUnit, l.germplasm])
+				r.observationUnitGermplasm.map((l) => [l.observationUnit, l.germplasmSourceId])
 			);
-			expect(byUnit.get(r.observationUnits[0])?.germplasmName).toBe('Seed-A');
-			expect(byUnit.get(r.observationUnits[1])?.germplasmName).toBe('Seed-B');
+			expect(byUnit.get(r.observationUnits[0])).toBe('Seed-A');
+			expect(byUnit.get(r.observationUnits[1])).toBe('Seed-B');
 			expect(r.studyObservationUnits.map((l) => l.studySourceId)).toEqual(['S1', 'S1']);
 		});
 

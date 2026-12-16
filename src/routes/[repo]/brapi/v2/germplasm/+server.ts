@@ -49,25 +49,31 @@ export const GET: RequestHandler = async (event) => {
 	if (externalReferenceId) externalReferenceFilter.referenceId = externalReferenceId;
 	if (externalReferenceSource) externalReferenceFilter.referenceSource = externalReferenceSource;
 
-	// `germplasm` isn't arc-scoped (it's a globally-deduped reference table, like `location` -
-	// see the locations endpoint), so membership in this ARC is defined by being referenced from
-	// one of the ARC's observation units. programDbId/studyDbId/trialDbId are also observation-
-	// unit-level associations, so they narrow this same subquery instead of a separate join.
-	const arcGermplasmIds = db
-		.select({ germplasmId: observationUnit.germplasmId })
-		.from(observationUnit)
-		.where(
-			and(
-				eq(observationUnit.arcId, arcId),
-				isNotNull(observationUnit.germplasmId),
-				programDbId ? eq(observationUnit.programId, programDbId) : undefined,
-				studyDbId ? eq(observationUnit.studyId, studyDbId) : undefined,
-				trialDbId ? eq(observationUnit.trialId, trialDbId) : undefined
-			)
-		);
+	// Germplasm is per ARC (docs/adr/0005-faithful-arc-view.md), so every germplasm the ARC declares
+	// is listed, used by an observation unit or not. programDbId/studyDbId/trialDbId are
+	// observation-unit-level associations, so they narrow through the ARC's observation units.
+	const byObservationUnit =
+		programDbId || studyDbId || trialDbId
+			? inArray(
+					germplasm.id,
+					db
+						.select({ germplasmId: observationUnit.germplasmId })
+						.from(observationUnit)
+						.where(
+							and(
+								eq(observationUnit.arcId, arcId),
+								isNotNull(observationUnit.germplasmId),
+								programDbId ? eq(observationUnit.programId, programDbId) : undefined,
+								studyDbId ? eq(observationUnit.studyId, studyDbId) : undefined,
+								trialDbId ? eq(observationUnit.trialId, trialDbId) : undefined
+							)
+						)
+				)
+			: undefined;
 
 	const where = and(
-		inArray(germplasm.id, arcGermplasmIds),
+		eq(germplasm.arcId, arcId),
+		byObservationUnit,
 		commonCropName ? eq(germplasm.commonCropName, commonCropName) : undefined,
 		germplasmDbId ? eq(germplasm.id, germplasmDbId) : undefined,
 		germplasmName ? eq(germplasm.germplasmName, germplasmName) : undefined,
@@ -87,7 +93,9 @@ export const GET: RequestHandler = async (event) => {
 						.select({ germplasmId: pedigreeNode.germplasmId })
 						.from(pedigreeNode)
 						.innerJoin(pedigreeNodeParent, eq(pedigreeNodeParent.pedigreeNodeId, pedigreeNode.id))
-						.where(eq(pedigreeNodeParent.germplasmId, parentDbId))
+						.where(
+							and(eq(pedigreeNode.arcId, arcId), eq(pedigreeNodeParent.germplasmId, parentDbId))
+						)
 				)
 			: undefined,
 		progenyDbId
@@ -97,7 +105,7 @@ export const GET: RequestHandler = async (event) => {
 						.select({ germplasmId: pedigreeNodeParent.germplasmId })
 						.from(pedigreeNodeParent)
 						.innerJoin(pedigreeNode, eq(pedigreeNode.id, pedigreeNodeParent.pedigreeNodeId))
-						.where(eq(pedigreeNode.germplasmId, progenyDbId))
+						.where(and(eq(pedigreeNode.arcId, arcId), eq(pedigreeNode.germplasmId, progenyDbId)))
 				)
 			: undefined,
 		Object.keys(externalReferenceFilter).length
@@ -109,7 +117,13 @@ export const GET: RequestHandler = async (event) => {
 		db
 			.select({ germplasm, breedingMethodName: breedingMethod.breedingMethodName })
 			.from(germplasm)
-			.leftJoin(breedingMethod, eq(germplasm.breedingMethodId, breedingMethod.id))
+			.leftJoin(
+				breedingMethod,
+				and(
+					eq(germplasm.breedingMethodId, breedingMethod.id),
+					eq(breedingMethod.arcId, germplasm.arcId)
+				)
+			)
 			.where(where)
 			.orderBy(asc(germplasm.id))
 			.limit(pageSize)

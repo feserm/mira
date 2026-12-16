@@ -3,7 +3,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { contact, germplasm, location, observationUnit, study } from '$lib/server/db/schema';
-import { ARC_IDS, REPOS, seedBrapiFixture } from '$lib/server/test-support/brapi-fixture';
+import {
+	ARC_IDS,
+	GENEBANK_PUI,
+	REPOS,
+	seedBrapiFixture
+} from '$lib/server/test-support/brapi-fixture';
 import { callBrapi, type BrapiHandler } from '$lib/server/test-support/brapi-event';
 import { useTestDb } from '$lib/server/test-support/db-mock';
 import { stubGitlab } from '$lib/server/test-support/gitlab-stub';
@@ -51,7 +56,7 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 	) => callBrapi(handler, { repo, query });
 	const data = async (handler: BrapiHandler, query = {}, repo: string = REPOS.alpha) =>
 		(await get(handler, query, repo)).body.result.data;
-	/** The germplasm one ARC's observation units use, by accession name (the fixture states no PUIs). */
+	/** The germplasm one ARC's observation units use, by accession name. */
 	const germplasmOf = async (arc: keyof typeof ARC_IDS, name: string) => {
 		const [row] = await t.db
 			.select({ id: germplasm.id })
@@ -271,7 +276,8 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 				germplasmName: 'Seed-A',
 				observationUnitPosition: { observationLevel: { levelName: 'plot' } },
 				treatments: [],
-				externalReferences: []
+				// the material's external ID sits on the sample's row in the fixture
+				externalReferences: [{ referenceId: GENEBANK_PUI }]
 			});
 			expect(typeof plot1.studyDbId).toBe('string');
 			expect(typeof plot1.germplasmDbId).toBe('string');
@@ -419,14 +425,29 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			);
 			expect(Object.keys(byName).sort()).toEqual(['Seed-A', 'Seed-B']);
 			expect(byName['Seed-A']).toMatchObject({
-				germplasmPUI: null,
+				germplasmPUI: GENEBANK_PUI,
 				commonCropName: null,
 				genus: 'Zea',
 				species: 'mays',
 				donors: [],
 				synonyms: [],
-				externalReferences: []
+				externalReferences: [{ referenceId: GENEBANK_PUI }]
 			});
+			expect(byName['Seed-B']).toMatchObject({ germplasmPUI: null, commonCropName: null });
+		});
+
+		// Same PUI, different passport data: each repo serves what its own ARC states (ADR 0005).
+		it('serves each ARC its own version of an accession that another ARC also has', async () => {
+			const seedA = async (repo: string) =>
+				(await data(germplasmGET, { germplasmPUI: GENEBANK_PUI }, repo)) as {
+					germplasmDbId: string;
+					species: string;
+				}[];
+			const [inAlpha, inGamma] = [await seedA(REPOS.alpha), await seedA(REPOS.gamma)];
+			expect(inAlpha.map((g) => g.species)).toEqual(['mays']);
+			expect(inGamma.map((g) => g.species)).toEqual(['mexicana']);
+			expect(inAlpha[0].germplasmDbId).not.toBe(inGamma[0].germplasmDbId);
+			expect(await seedA(REPOS.beta)).toEqual([]);
 		});
 
 		it("does not show another ARC's germplasm even when the accession name is the same", async () => {

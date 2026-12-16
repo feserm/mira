@@ -3,7 +3,9 @@
  *    variables on two dates (ALPHA_DATAMAP)
  *  - beta: different studies, site and germplasm; shares one contact (Rich Roe) with alpha; its own
  *    plant-height observations (same datamap column as alpha's, but a variable of its own)
- *  - gamma: a different ARC that uses the same site X as alpha (a shared location row)
+ *  - gamma: a different ARC at the same site X as alpha, with a "Seed-A" of the same genebank PUI
+ *    as alpha's but different passport data. Every ARC has rows of its own (ADR 0005), so each
+ *    serves its own version.
  *  Names are chosen so that data of one ARC is recognisable inside another ARC's response. */
 import { arcSpec, GREENHOUSE_COMMENTS, ROE, type ArcSpec, type PersonSpec } from './arc-fixtures';
 import {
@@ -29,6 +31,17 @@ export const REPOS = {
 } as const;
 
 export const ARC_IDS = { alpha: 1, beta: 2, gamma: 3 } as const;
+
+/** The PUI alpha and gamma both state for their "Seed-A" (only alpha's Seed-A; Seed-B has none). */
+export const GENEBANK_PUI = 'https://doi.org/10.25642/IPK/GBIS/70928';
+
+const alphaSpec: ArcSpec = arcSpec();
+alphaSpec.studies[0] = {
+	...alphaSpec.studies[0],
+	materials: alphaSpec.studies[0].materials!.map((m) =>
+		m.source === 'Seed-A' ? { ...m, externalId: GENEBANK_PUI } : m
+	)
+};
 
 const betaSpec: ArcSpec = arcSpec({
 	identifier: 'INV-BETA',
@@ -58,7 +71,15 @@ const gammaSpec: ArcSpec = arcSpec({
 			identifier: 'G1',
 			title: 'Gamma study one',
 			comments: GREENHOUSE_COMMENTS,
-			materials: [{ source: 'Seed-A', genus: 'Zea', species: 'mays', sample: 'Gamma-Plot-1' }]
+			materials: [
+				{
+					source: 'Seed-A',
+					genus: 'Zea',
+					species: 'mexicana',
+					sample: 'Gamma-Plot-1',
+					externalId: GENEBANK_PUI
+				}
+			]
 		}
 	]
 });
@@ -93,7 +114,7 @@ export async function seedBrapiFixture(t: DmlTestDb) {
 	await importArc(t.db, {
 		arcId: ARC_IDS.alpha,
 		path: REPOS.alpha,
-		spec: arcSpec(),
+		spec: alphaSpec,
 		datamaps: [ALPHA_DATAMAP],
 		...opts
 	});
