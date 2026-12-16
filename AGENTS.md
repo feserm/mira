@@ -73,12 +73,16 @@ its own `pending|success|failed` status/timestamp/error columns:
    `transform.ts` before touching this file — it explains the registry-keying rationale in detail.
    Study-level MIAPPE fields aren't in `sssom.tsv` yet and are still read by hand (comment-name lookup
    on the ISA study); germplasm/location/program/observation mapping is not yet implemented.
-3. **Load** (`load.ts`) — upserts the transform result into the arc-scoped BrAPI tables inside one
+3. **Load** (`load.ts`) — upserts the transform result into the BrAPI tables inside one
    transaction, keyed on `(arc_id, source_id)` via a generic `upsertArcScoped` helper built from
-   Drizzle's `onConflictDoUpdate`. Contacts are the one _shared_ (non-arc-scoped) entity and dedupe
-   globally by ORCID → email → (name, institute), one at a time, since a batched upsert has no
-   reliable way to correlate returned rows back to input rows when multiple contacts share no
-   identifier.
+   Drizzle's `onConflictDoUpdate`, then prunes what the ARC no longer contains. **Every BrAPI table
+   is per ARC** (`docs/adr/0005-faithful-arc-view.md`): there are no shared rows and no global unique
+   keys, so the same accession, person or site in two ARCs is two rows, and loading one ARC never
+   changes what another serves. PUI, ORCID and e-mail are ordinary columns; linking across ARCs is
+   the client's job, never MIRA's. A contact's source id is derived inside the ARC (ORCID, else
+   e-mail, else name + institute) and Transform dedupes on it, reporting disagreements in
+   `import_report`. MIRA serves only what the ARC states: Transform makes no outbound calls and
+   invents nothing, so `germplasmPUI` and `commonCropName` can be null.
 
 Each step can be re-run independently (`resetDownstream` clears transform/load status so a step can be
 retried without re-extracting), and the pipeline is invoked per-ARC from `src/routes/arcs/[id]/`.
@@ -106,7 +110,7 @@ Drizzle schema lives under `src/lib/server/db/schema/`, grouped by domain and re
   (Trial, Study, Contact, Program, Germplasm, ObservationUnit, Observation, etc.)
 - `dashboard.ts`, `logging.ts` — internal analytics/request-logging tables, unrelated to BrAPI
 
-BrAPI entity tables are **arc-scoped**: they carry both `arcId` and `sourceId` (the ISA identifier),
+Every BrAPI table is **arc-scoped**: it carries both `arcId` and `sourceId` (the ISA identifier),
 unique together, so the same logical entity re-imported from a re-extracted ARC upserts in place.
 `src/lib/types/brapi/*` holds the corresponding TypeScript request/response/`NewX` insert types,
 separate from the Drizzle table definitions.
