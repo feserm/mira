@@ -118,10 +118,12 @@ try {
 			${new Date(Date.now() + 3_600_000)}, now())`;
 	await sql`insert into session (id, token, user_id, expires_at, updated_at)
 		values ('grid-session', ${token}, ${userId}, ${new Date(Date.now() + 3_600_000)}, now())`;
-	for (let i = 0; i < 30; i++)
-		await sql`insert into request_logs (endpoint, method, response_time_ms, status, created_at)
-			values (${i % 2 ? '/[repo]/brapi/v2/trials' : '/[repo]/brapi/v2/studies'}, 'GET', ${20 + i * 3}, 200,
-				${new Date(Date.now() - i * 3_600_000)})`;
+	// traffic on every one of the last 30 days, uneven, so the request chart has a shape to draw
+	await sql`delete from request_logs`;
+	await sql`insert into request_logs (endpoint, method, response_time_ms, status, created_at)
+		select case when n % 2 = 0 then '/[repo]/brapi/v2/studies' else '/[repo]/brapi/v2/trials' end,
+			'GET', 20 + n % 60, 200, now() - make_interval(days => d, hours => n % 20)
+		from generate_series(0, 29) as d, generate_series(1, 3 + (d * 7) % 11) as n`;
 	const cookie = encodeURIComponent(
 		`${token}.${createHmac('sha256', SECRET).update(token).digest('base64')}`
 	);
@@ -387,6 +389,36 @@ try {
 			`reload: the page shows the stored layout ${JSON.stringify(onScreen)}`
 		);
 		note(!(await page.locator('.alert-error').isVisible()), 'reload: no save error shown');
+		await view.done();
+	}
+
+	// ---- 1b. the request chart, light and dark: drawn, hover tooltip, table view ---------------------------------
+	for (const colorScheme of ['light', 'dark']) {
+		const view = await open(`request chart ${colorScheme}`, {
+			viewport: { width: 1280, height: 900 },
+			colorScheme
+		});
+		const { page } = view;
+		await view.goto();
+		const tile = page.locator('[data-tile-id="default-RequestChart"]');
+		const plot = tile.locator('[data-chart] svg').first();
+		await plot.waitFor({ timeout: 10_000 }).catch(() => {});
+		note(await plot.isVisible(), `request chart ${colorScheme}: drawn`);
+		const box = await plot.boundingBox();
+		await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+		const tip = tile.getByText(/^[\d,]+ requests$/);
+		await tip.waitFor({ timeout: 3000 }).catch(() => {});
+		note(
+			await tip.isVisible(),
+			`request chart ${colorScheme}: hover shows "${(await tip.textContent().catch(() => '')) ?? ''}"`
+		);
+		if (SHOTS) await tile.screenshot({ path: `${SHOTS}/request_chart_hover_${colorScheme}.png` });
+		await page.mouse.move(0, 0);
+		await tile.getByRole('button', { name: 'Show table' }).click();
+		const rows = await tile.locator('tbody tr').count();
+		note(rows === 30, `request chart ${colorScheme}: the table view lists ${rows} days`);
+		await tile.getByRole('button', { name: 'Show chart' }).click();
+		note(await plot.isVisible(), `request chart ${colorScheme}: back to the chart`);
 		await view.done();
 	}
 

@@ -8,6 +8,7 @@
 - **Saved layouts move to 12 columns.** A layout saved by an earlier version (4 columns) is converted each time it is loaded and stored in the new form on the next change; nothing is migrated in the database. A widget that does not exist (the old default's `RevenueChart`) is left out.
 - A failed save now says so ("Your layout could not be saved", with "Try again") instead of failing silently. The layout stays on screen.
 - Below 768 px the dashboard is a list, one widget per row, with no edit mode.
+- The request chart is drawn with ECharts: crisp axis labels at any tile size, a hover readout per day, light and dark mode, and a table view (the icon next to the total) that lists every day. Days no longer shift by one west of UTC.
 - The default layout is the request chart, server stats, response times and endpoint popularity, plus user stats for admins.
 
 ### Removed
