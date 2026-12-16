@@ -2,28 +2,18 @@ import { fail } from '@sveltejs/kit';
 import { isAdmin } from '$lib/server/auth-guard';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { account, user, userDashboards, type DashboardLayoutItem } from '$lib/server/db/schema';
+import { account, user, userDashboards } from '$lib/server/db/schema';
 import { getDashboardAnalytics } from '$lib/server/db/request-analytics';
 import { getBrapiTableCounts } from '$lib/server/db/brapi-analytics';
 import { accessibleArcs } from '$lib/server/dashboard-access';
+import { parseDashboard, serialiseDashboard } from '$lib/dashboard/document';
+import { defaultLayout } from '$lib/dashboard/widgets';
 import type { Actions, PageServerLoad } from './$types';
-
-const defaultLayout: DashboardLayoutItem[] = [
-	{ id: 'revenue', x: 0, y: 0, w: 4, h: 3, type: 'RevenueChart' },
-	{ id: 'users', x: 4, y: 0, w: 2, h: 3, type: 'UserStats' },
-	{ id: 'server-stats', x: 0, y: 3, w: 4, h: 3, type: 'ServerStats' }
-];
-
-/** Widgets that show data only admins may see. */
-const ADMIN_WIDGETS = new Set<string>(['UserStats']);
-
-const withoutAdminWidgets = (layout: DashboardLayoutItem[], admin: boolean) =>
-	admin ? layout : layout.filter((item) => !ADMIN_WIDGETS.has(item.type));
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	// Anonymous visitors get the landing text; every signed-in user gets the dashboard. Only the
-	// widgets in `ADMIN_WIDGETS` (the user list) are for admins: their data is not loaded for anyone else.
-	if (!locals.user) return { layout: defaultLayout, authenticated: false };
+	// admin-only widgets (the user list) are for admins: their data is not loaded for anyone else.
+	if (!locals.user) return { layout: defaultLayout(false), authenticated: false };
 	const admin = isAdmin(locals);
 
 	const rawServerId = url.searchParams.get('server');
@@ -64,7 +54,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	]);
 
 	return {
-		layout: withoutAdminWidgets(dashboard?.layout ?? defaultLayout, admin),
+		// repaired on every read, never written back (ADR 0006)
+		layout: dashboard ? parseDashboard(dashboard.layout, { admin }).items : defaultLayout(admin),
 		admin,
 		authenticated: true,
 		analytics,
@@ -80,21 +71,23 @@ export const actions: Actions = {
 	saveLayout: async ({ request, locals }) => {
 		if (!locals.user) return fail(401, { success: false, message: 'Not signed in' });
 
-		const data = await request.formData();
-		const rawLayout = data.get('layout');
-		if (typeof rawLayout !== 'string') {
-			return fail(400, { success: false, message: 'A layout is required' });
-		}
-
-		let layout: DashboardLayoutItem[];
+		const rawLayout = (await request.formData()).get('layout');
+		let parsed: unknown;
 		try {
-			const parsed: unknown = JSON.parse(rawLayout);
-			if (!Array.isArray(parsed)) throw new Error('Layout must be an array');
-			layout = withoutAdminWidgets(parsed as DashboardLayoutItem[], isAdmin(locals));
+			parsed = typeof rawLayout === 'string' ? JSON.parse(rawLayout) : undefined;
 		} catch {
-			return fail(400, { success: false, message: 'Invalid layout' });
+			parsed = undefined;
+		}
+		const result = serialiseDashboard(parsed, { admin: isAdmin(locals) });
+		if (!result.ok) {
+			return fail(422, {
+				success: false,
+				field: result.field,
+				message: `${result.field} ${result.message}`
+			});
 		}
 
+		const layout = result.document;
 		await db.insert(userDashboards).values({ userId: locals.user.id, layout }).onConflictDoUpdate({
 			target: userDashboards.userId,
 			set: { layout }

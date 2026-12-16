@@ -11,7 +11,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```sh
-pnpm dev                 # start dev server
+pnpm dev                 # Postgres (compose) + migrations + ETL worker (rebuilt on change) + vite dev
+pnpm dev:web             # vite dev alone
 pnpm check               # svelte-kit sync + svelte-check (type checking)
 pnpm lint                # prettier --check + eslint
 pnpm format              # prettier --write
@@ -133,7 +134,8 @@ separate from the Drizzle table definitions.
 
 SvelteKit routes render an ARC browser (`/arcs`, `/arcs/[id]`) on top of the same GitLab/PLANTdataHUB
 API, plus an internal analytics dashboard (`src/lib/components/dashboard/`) backed by
-`request-analytics.ts`/`brapi-analytics.ts`. All Svelte components are runes mode (forced via
+`request-analytics.ts`/`brapi-analytics.ts`. The dashboard's layout rules, widget registry and stored-layout repair are plain
+TypeScript in `src/lib/dashboard/`, drawn by `DashboardGrid.svelte` (ADR 0006). All Svelte components are runes mode (forced via
 `vite.config.ts`'s `compilerOptions.runes`, project-wide except `node_modules`). Use the Svelte MCP
 tools (`list-sections` → `get-documentation` → `svelte-autofixer`) per the instructions below whenever
 writing or editing Svelte code.
