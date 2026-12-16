@@ -51,9 +51,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm lint
-      # TODO: add the client project (`pnpm exec playwright install --with-deps chromium`, then
-      # `pnpm vitest run --project client`) once the repo has any *.svelte.test.ts files.
       - run: pnpm vitest run --project server
+      # The client project runs *.svelte.test.ts in a real Chromium (the dashboard grid, ADR 0006).
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm vitest run --project client
       # Needs no env vars; this also proves the build works in a clean environment.
       - run: pnpm build
       - run: pnpm build:migrate

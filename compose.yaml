@@ -10,6 +10,12 @@ services:
       POSTGRES_USER: root
       POSTGRES_PASSWORD: mysecretpassword
       POSTGRES_DB: local
+    # `pnpm dev` waits on this (`docker compose up --wait`) before it runs the migrations
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'root', '-d', 'local']
+      interval: 2s
+      timeout: 5s
+      retries: 30
     volumes:
       # postgres:17 keeps its data in /var/lib/postgresql/data (a VOLUME of the image). The 18+ images
       # moved it to /var/lib/postgresql/<major>/docker and mount one level up; do not copy that path here.

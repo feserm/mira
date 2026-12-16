@@ -72,11 +72,13 @@ async function untilRefused(hookModule: Hook, path: string, forwardedFor: string
 
 describe.skipIf(!hasTestDb)('better-auth rate limit (real Postgres, DML-only role)', () => {
 	let t: DmlTestDb;
+	// creating the database and importing the hook chain takes longer than the default 10 s when the
+	// browser project runs alongside (`pnpm test`)
 	beforeAll(async () => {
 		t = await createDmlTestDb();
 		useTestDb(t.db);
 		hook = await import('../../hooks.server');
-	});
+	}, 30_000);
 	afterAll(async () => {
 		useTestDb(undefined);
 		await t?.drop();

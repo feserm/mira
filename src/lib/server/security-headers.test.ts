@@ -125,3 +125,18 @@ describe('the policy the app builds with', () => {
 		expect(joined('report-uri')).toBe('/csp-report');
 	});
 });
+
+describe('the page view counter', () => {
+	const page = "default-src 'none'; connect-src 'self'; font-src 'self'";
+	const connectOrigin = 'https://stats.example.org';
+
+	it('adds its origin to connect-src of a page, and to nothing else', () => {
+		const headers = { 'content-security-policy': page };
+		const res = securityHeaders({ ...options, connectOrigin })(new Response('x', { headers }));
+		expect(res.headers.get('content-security-policy-report-only')).toBe(
+			"default-src 'none'; connect-src 'self' https://stats.example.org; font-src 'self'"
+		);
+		const json = securityHeaders({ ...options, connectOrigin })(new Response('{}'));
+		expect(json.headers.get('content-security-policy-report-only')).not.toContain(connectOrigin);
+	});
+});

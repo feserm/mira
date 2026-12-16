@@ -88,26 +88,107 @@ describe.skipIf(!hasTestDb)('dashboard access (S2.2)', () => {
 		}
 	});
 
-	it('lets any signed-in user save a layout, but never stores the user widget for a non-admin', async () => {
-		const save = (locals: any, layout: unknown) => {
-			const body = new FormData();
-			body.set('layout', JSON.stringify(layout));
-			return (actions as any).saveLayout({
-				locals,
-				request: new Request('http://x/', { method: 'POST', body })
-			});
-		};
+	const save = (locals: any, layout: unknown) => {
+		const body = new FormData();
+		body.set('layout', typeof layout === 'string' ? layout : JSON.stringify(layout));
+		return (actions as any).saveLayout({
+			locals,
+			request: new Request('http://x/', { method: 'POST', body })
+		});
+	};
+	const stored = async () => (await t.db.select().from(userDashboards))[0]?.layout as any;
+	const types = (items: { type: string }[]) => items.map((i) => i.type);
+
+	it('lets any signed-in user save a layout as a version 1 document, but never stores the user widget for a non-admin', async () => {
 		const items = [
-			{ id: 'a', x: 0, y: 0, w: 1, h: 1, type: 'ServerStats' },
-			{ id: 'b', x: 1, y: 0, w: 1, h: 1, type: 'UserStats' }
+			{ id: 'a', x: 0, y: 0, w: 4, h: 3, type: 'ServerStats' },
+			{ id: 'b', x: 4, y: 0, w: 6, h: 3, type: 'UserStats' }
 		];
 		expect((await saveLayout(anonymousLocals())).status).toBe(401);
-		expect(await save(authenticatedLocals(t.userId, 'user'), items)).toEqual({ success: true });
-		const [row] = await t.db.select().from(userDashboards);
-		expect(row.layout.map((i) => i.type)).toEqual(['ServerStats']);
+
+		const refused = await save(authenticatedLocals(t.userId, 'user'), items);
+		expect(refused.status).toBe(422);
+		expect(refused.data).toMatchObject({ success: false, field: 'layout[1].type' });
+		expect(await stored()).toBeUndefined();
+
+		expect(await save(authenticatedLocals(t.userId, 'user'), items.slice(0, 1))).toEqual({
+			success: true
+		});
+		expect(await stored()).toEqual({ version: 1, items: items.slice(0, 1) });
 		expect(await save(authenticatedLocals(t.userId, 'admin'), items)).toEqual({ success: true });
-		const [row2] = await t.db.select().from(userDashboards);
-		expect(row2.layout.map((i) => i.type)).toEqual(['ServerStats', 'UserStats']);
+		expect(await stored()).toEqual({ version: 1, items });
+	});
+
+	it('never gives a non-admin a stored user widget, and does not rewrite the row on read', async () => {
+		const layout = {
+			version: 1,
+			items: [
+				{ id: 'a', x: 0, y: 0, w: 6, h: 3, type: 'UserStats' },
+				{ id: 'b', x: 6, y: 0, w: 4, h: 3, type: 'ServerStats' }
+			]
+		};
+		await t.db.insert(userDashboards).values({ userId: t.userId, layout });
+		const { data } = await callLoad(authenticatedLocals(t.userId, 'user'));
+		expect(types(data.layout)).toEqual(['ServerStats']);
+		expect(types((await callLoad(authenticatedLocals(t.userId, 'admin'))).data.layout)).toEqual([
+			'UserStats',
+			'ServerStats'
+		]);
+		expect(await stored()).toEqual(layout); // a read never writes
+	});
+
+	it('converts a legacy 4-column array on read and drops the RevenueChart that never existed', async () => {
+		const legacy = [
+			{ id: 'revenue', x: 0, y: 0, w: 4, h: 3, type: 'RevenueChart' },
+			{ id: 'users', x: 4, y: 0, w: 2, h: 3, type: 'UserStats' },
+			{ id: 'server-stats', x: 0, y: 3, w: 4, h: 3, type: 'ServerStats' },
+			{ id: 'times', x: 1, y: 6, w: 2, h: 2, type: 'ResponseTimes' }
+		];
+		await t.db.insert(userDashboards).values({ userId: t.userId, layout: legacy });
+		const { data } = await callLoad(authenticatedLocals(t.userId, 'user'));
+		expect(data.layout).toEqual([
+			{ id: 'server-stats', x: 0, y: 3, w: 12, h: 3, type: 'ServerStats' },
+			{ id: 'times', x: 3, y: 6, w: 6, h: 2, type: 'ResponseTimes' }
+		]);
+		expect(await stored()).toEqual(legacy);
+	});
+
+	it('gives the default layout for a stored value it cannot read', async () => {
+		await t.db.insert(userDashboards).values({ userId: t.userId, layout: { version: 99 } });
+		const { data } = await callLoad(authenticatedLocals(t.userId, 'user'));
+		expect(types(data.layout)).toEqual([
+			'RequestChart',
+			'ServerStats',
+			'ResponseTimes',
+			'EndpointPopularity'
+		]);
+	});
+
+	it.each<[string, unknown, string]>([
+		['no layout field', undefined, 'layout'],
+		['JSON that does not parse', '[{', 'layout'],
+		['an object instead of an array', { version: 1, items: [] }, 'layout'],
+		[
+			'a tile below its minimum',
+			[{ id: 'c', x: 0, y: 0, w: 1, h: 1, type: 'RequestChart' }],
+			'layout[0].w'
+		],
+		[
+			'an unknown widget',
+			[{ id: 'r', x: 0, y: 0, w: 4, h: 3, type: 'RevenueChart' }],
+			'layout[0].type'
+		]
+	])('answers 422 for %s, naming the field, and stores nothing', async (_, layout, field) => {
+		const result =
+			layout === undefined
+				? await (actions as any).saveLayout({
+						locals: authenticatedLocals(t.userId, 'admin'),
+						request: new Request('http://x/', { method: 'POST', body: new FormData() })
+					})
+				: await save(authenticatedLocals(t.userId, 'admin'), layout);
+		expect(result.status).toBe(422);
+		expect(result.data.field).toBe(field);
+		expect(await stored()).toBeUndefined();
 	});
 });
 

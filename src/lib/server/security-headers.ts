@@ -40,6 +40,8 @@ export interface SecurityHeaderOptions {
 	hstsMaxAgeSeconds: number;
 	/** Whether the public origin is https. HSTS over http is ignored by browsers, so it is not sent. */
 	https: boolean;
+	/** Origin of the page view counter (MATOMO_URL), the one other site a page may send requests to. */
+	connectOrigin?: string;
 }
 
 /** The headers that do not depend on the response, as name and value pairs. */
@@ -72,7 +74,9 @@ export function securityHeaders(options: SecurityHeaderOptions): (response: Resp
 		headers.delete(CSP);
 		headers.delete(CSP_REPORT_ONLY);
 		if (options.cspMode === 'off') return;
-		const policy = fromKit ?? NOTHING_ALLOWED;
+		let policy = fromKit ?? NOTHING_ALLOWED;
+		if (fromKit && options.connectOrigin)
+			policy = policy.replace(/connect-src [^;]*/, `$& ${options.connectOrigin}`);
 		headers.set(options.cspMode === 'enforce' ? CSP : CSP_REPORT_ONLY, policy);
 	};
 

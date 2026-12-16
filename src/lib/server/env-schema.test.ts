@@ -56,6 +56,18 @@ describe('validateEnv', () => {
 		]);
 	});
 
+	it('takes MATOMO_URL and MATOMO_SITE_ID together or not at all', () => {
+		const url = 'https://stats.example.org/matomo/';
+		expect(validateEnv(valid).config.matomo).toBeUndefined();
+		const ok = validateEnv({ ...valid, MATOMO_URL: url, MATOMO_SITE_ID: '3' });
+		expect(ok.errors).toEqual([]);
+		expect(ok.config.matomo).toEqual({ url, siteId: '3' });
+		expect(validateEnv({ ...valid, MATOMO_URL: url }).errors).toHaveLength(1);
+		expect(
+			validateEnv({ ...valid, MATOMO_URL: url.slice(0, -1), MATOMO_SITE_ID: '0' }).errors
+		).toHaveLength(2);
+	});
+
 	it('HSTS_MAX_AGE defaults to 180 days, and 0 turns the header off', () => {
 		expect(validateEnv(valid).config.security.hstsMaxAgeSeconds).toBe(15_552_000);
 		expect(validateEnv({ ...valid, HSTS_MAX_AGE: '0' }).config.security.hstsMaxAgeSeconds).toBe(0);
