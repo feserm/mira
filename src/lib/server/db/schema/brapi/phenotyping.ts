@@ -49,13 +49,17 @@ export const ontology = pgTable(
 		version: text('version'),
 		documentationUrl: text('documentation_url'),
 		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')
 			.defaultNow()
 			.$onUpdate(() => new Date())
 			.notNull()
 	},
-	(table) => [unique().on(table.ontologyName, table.version)]
+	(table) => [unique().on(table.arcId, table.sourceId)]
 );
 
 export const trait = pgTable(

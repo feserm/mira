@@ -9,10 +9,8 @@ import {
 	date,
 	jsonb,
 	unique,
-	uniqueIndex,
 	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
-import { sql } from 'drizzle-orm';
 import { roCrateStaging } from '../staging/schema';
 import type { ExternalReference, AdditionalInfo, GeoJSON } from '$lib/types/brapi/common';
 import type {
@@ -26,48 +24,54 @@ import type {
 
 export const programType = pgEnum('program_type', ['STANDARD', 'PROJECT']);
 
-export const person = pgTable('person', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	firstName: text('first_name'),
-	lastName: text('last_name'),
-	middleName: text('middle_name'),
-	emailAddress: text('email_address').unique(),
-	phoneNumber: text('phone_number'),
-	mailingAddress: text('mailing_address'),
-	description: text('description'),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
-
-export const contact = pgTable(
-	'contact',
+export const person = pgTable(
+	'person',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
-		name: text('name'),
-		email: text('email').unique(),
-		instituteName: text('institute_name'),
-		orcid: text('orcid').unique(),
-		type: text('type'),
+		firstName: text('first_name'),
+		lastName: text('last_name'),
+		middleName: text('middle_name'),
+		emailAddress: text('email_address'),
+		phoneNumber: text('phone_number'),
+		mailingAddress: text('mailing_address'),
+		description: text('description'),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')
 			.defaultNow()
 			.$onUpdate(() => new Date())
 			.notNull()
 	},
-	// ORCID and email are the real identity keys (each already unique above). When a
-	// contact has neither - common for ISA-Tab contacts, which aren't required to carry
-	// either - name + institute is the only identity left to dedupe repeat appearances
-	// of the same person across studies/re-imports on.
-	(table) => [
-		uniqueIndex('contact_name_institute_unique')
-			.on(table.name, table.instituteName)
-			.where(sql`${table.orcid} is null and ${table.email} is null`)
-	]
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
+
+export const contact = pgTable(
+	'contact',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		name: text('name'),
+		email: text('email'),
+		instituteName: text('institute_name'),
+		orcid: text('orcid'),
+		type: text('type'),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	// One row per person per ARC (docs/adr/0005-faithful-arc-view.md). sourceId is derived from
+	// ORCID, else e-mail, else name + institute, inside the ARC only (see transform.ts).
+	(table) => [unique().on(table.arcId, table.sourceId)]
 );
 
 export const season = pgTable(
@@ -76,13 +80,17 @@ export const season = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		seasonName: text('season_name'),
 		year: integer('year'),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')
 			.defaultNow()
 			.$onUpdate(() => new Date())
 			.notNull()
 	},
-	(table) => [unique().on(table.seasonName, table.year)]
+	(table) => [unique().on(table.arcId, table.sourceId)]
 );
 
 export const location = pgTable(
@@ -108,33 +116,45 @@ export const location = pgTable(
 		documentationUrl: text('documentation_url'),
 		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
 		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')
 			.defaultNow()
 			.$onUpdate(() => new Date())
 			.notNull()
 	},
-	(table) => [unique().on(table.name, table.instituteName)]
+	(table) => [unique().on(table.arcId, table.sourceId)]
 );
 
-export const program = pgTable('program', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	name: text('name').notNull().unique(),
-	abbreviation: text('abbreviation'),
-	commonCropName: text('common_crop_name'),
-	documentationUrl: text('documentation_url'),
-	fundingInformation: text('funding_information'),
-	objective: text('objective'),
-	programType: programType('program_type'),
-	leadPersonId: uuid('lead_person_id').references(() => person.id),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const program = pgTable(
+	'program',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		name: text('name').notNull(),
+		abbreviation: text('abbreviation'),
+		commonCropName: text('common_crop_name'),
+		documentationUrl: text('documentation_url'),
+		fundingInformation: text('funding_information'),
+		objective: text('objective'),
+		programType: programType('program_type'),
+		leadPersonId: uuid('lead_person_id').references(() => person.id),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);
 
 export const trial = pgTable(
 	'trial',
@@ -249,19 +269,27 @@ export const studySeason = pgTable(
 	(table) => [unique().on(table.studyId, table.seasonId)]
 );
 
-export const list = pgTable('list', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	listName: text('list_name').notNull(),
-	listDescription: text('list_description'),
-	listType: text('list_type').notNull(),
-	listOwnerPersonId: uuid('list_owner_person_id').references(() => person.id),
-	listOwnerName: text('list_owner_name'),
-	data: text('data').array(),
-	externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
-	additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
-	createdAt: timestamp('created_at').defaultNow().notNull(),
-	updatedAt: timestamp('updated_at')
-		.defaultNow()
-		.$onUpdate(() => new Date())
-		.notNull()
-});
+export const list = pgTable(
+	'list',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		listName: text('list_name').notNull(),
+		listDescription: text('list_description'),
+		listType: text('list_type').notNull(),
+		listOwnerPersonId: uuid('list_owner_person_id').references(() => person.id),
+		listOwnerName: text('list_owner_name'),
+		data: text('data').array(),
+		externalReferences: jsonb('external_references').$type<ExternalReference[]>(),
+		additionalInfo: jsonb('additional_info').$type<AdditionalInfo>(),
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		sourceId: text('source_id'),
+		createdAt: timestamp('created_at').defaultNow().notNull(),
+		updatedAt: timestamp('updated_at')
+			.defaultNow()
+			.$onUpdate(() => new Date())
+			.notNull()
+	},
+	(table) => [unique().on(table.arcId, table.sourceId)]
+);

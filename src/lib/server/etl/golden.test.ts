@@ -14,8 +14,7 @@ import {
 	resetData,
 	rowIds,
 	stageArc,
-	tableCounts,
-	withoutGermplasm
+	tableCounts
 } from '$lib/server/test-support/seed';
 
 // A real ARC (the IPK Phenosphere maize benchmark, 4380 graph nodes), kept as one golden fixture next
@@ -87,13 +86,16 @@ describe('golden fixture: a real RO-Crate', () => {
 			]);
 			const field2016 = r.studies.find((s) => s.sourceId === 'field2016')!;
 			expect([field2016.startDate, field2016.endDate]).toEqual(['2016-04-27', '2016-09-13']);
-			expect(r.locations).toHaveLength(7);
+			// seven study locations, three distinct sites: one row per site within the ARC
+			expect(r.locations).toHaveLength(3);
 			expect(r.studyLocations).toHaveLength(7);
 			expect(r.studyContacts).toHaveLength(14);
 		});
 
 		it('keeps the registered contacts, with the anonymised identifiers', async () => {
-			expect(r.contacts.map((c) => [c.email, c.orcid]).sort()).toEqual([
+			expect(r.contacts).toHaveLength(3); // the two registered contacts plus a study-only contact
+			const registered = r.contacts.filter((c) => r.trialContacts.includes(c.sourceId!));
+			expect(registered.map((c) => [c.email, c.orcid]).sort()).toEqual([
 				['person.one@example.org', '0000-0000-0000-0001'],
 				['person.two@example.org', '0000-0000-0000-0002']
 			]);
@@ -138,6 +140,8 @@ describe('golden fixture: a real RO-Crate', () => {
 				['Growth.Stage', 'https://bioregistry.io/TO:0000241', 'Numerical']
 			]);
 			expect(r.report.warnings).toEqual([
+				// The ARC gives the field site different coordinates in different studies; one row per site.
+				'Location "IPK field site|Leibniz IPK Gatersleben" appears more than once with different coordinates; the last occurrence was imported.',
 				'"leaf number" has the term TO:0000241 in 2 of 7 datamap columns; the others have none. Imported as one variable with that term.'
 			]);
 		});
@@ -265,8 +269,8 @@ describe('golden fixture: a real RO-Crate', () => {
 			const counts = await tableCounts(t.db);
 			const ids = await rowIds(t.db, ENTITY_TABLES);
 			await importIt();
-			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(counts));
-			expect(withoutGermplasm(await rowIds(t.db, ENTITY_TABLES))).toEqual(withoutGermplasm(ids));
+			expect(await tableCounts(t.db)).toEqual(counts);
+			expect(await rowIds(t.db, ENTITY_TABLES)).toEqual(ids);
 		});
 
 		it('prunes the observations and variables of a data file that is gone', async () => {
@@ -294,7 +298,7 @@ describe('golden fixture: a real RO-Crate', () => {
 			const after = await tableCounts(t.db);
 			expect(after.study).toBe(before.study - 1);
 			expect(after.contact).toBe(before.contact);
-			// germplasm not compared: interim, see withoutGermplasm
+			expect(after.germplasm).toBe(before.germplasm);
 		});
 	});
 });
