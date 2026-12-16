@@ -38,6 +38,8 @@ hydration bootstrap). The hook then keeps, renames or drops the header by `CSP_M
 - **`style-src-attr 'unsafe-inline'`** is the one exception: `style="width: 40%"` attributes (the dashboard bars, the `display: contents` wrapper in
   `app.html`) cannot carry a nonce. An attribute cannot run script. `style-src` itself stays `'self'` (SvelteKit's inline `<style>`, if any, gets a nonce).
 - **`img-src data:`** because daisyUI's CSS uses inline SVG data URIs.
+- **`connect-src`** also gets the origin of `MATOMO_URL` when page view counting is on (added at run time by the hook). The browser then sends
+  one request per page view with the route pattern (`/arcs/[id]`, never the id); no Matomo script is loaded, so `script-src` stays `'self'`.
 - Everything else is `'self'` or `'none'`. The OIDC sign-in is a `fetch` to `/api/auth/sign-in/oauth2` followed by a top-level navigation
   to PLANTdataHUB, which no CSP directive governs, so `form-action 'self'` is enough (checked up to the redirect, with a stand-in identity provider).
 - A response SvelteKit gave no policy (BrAPI JSON, `/api/auth/*`, redirects, the probes) gets `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; report-uri /csp-report`.

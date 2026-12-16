@@ -34,6 +34,8 @@ export interface ServerConfig {
 		/** `Strict-Transport-Security` max-age in seconds; 0 sends no header. Only sent when ORIGIN is https. */
 		hstsMaxAgeSeconds: number;
 	};
+	/** Matomo instance that counts page views (`MATOMO_URL`, `MATOMO_SITE_ID`; src/lib/page-views.ts). Unset: none. */
+	matomo?: { url: string; siteId: string };
 	/** The proxies in front of the app. Also read by adapter-node (`XFF_DEPTH`), which this app never asks
 	 *  for the client address (docs/rate-limits.md); the better-auth limiter does. */
 	proxy: {
@@ -195,6 +197,18 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 	const hstsMaxAgeSeconds = integer('HSTS_MAX_AGE', 0) ?? DEFAULT_HSTS_MAX_AGE;
 	const xffDepth = integer('XFF_DEPTH', 1);
 
+	const matomoUrl = get('MATOMO_URL');
+	const matomoSiteId = get('MATOMO_SITE_ID');
+	if (Boolean(matomoUrl) !== Boolean(matomoSiteId))
+		errors.push('MATOMO_URL and MATOMO_SITE_ID must be set together');
+	if (matomoUrl) {
+		const url = parseUrl(matomoUrl);
+		if (url?.protocol !== 'https:' || !url.pathname.endsWith('/') || url.search || url.hash)
+			errors.push('MATOMO_URL must be an https URL with a trailing slash');
+	}
+	if (matomoSiteId && !/^[1-9]\d*$/.test(matomoSiteId))
+		errors.push('MATOMO_SITE_ID must be a positive integer');
+
 	const leaseSeconds = integer('ETL_LEASE_SECONDS', 10) ?? 60;
 
 	return {
@@ -213,6 +227,7 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 			},
 			db: { poolMax, idleTimeoutSeconds, connectTimeoutSeconds, ssl, prepare },
 			security: { cspMode, hstsMaxAgeSeconds },
+			matomo: matomoUrl && matomoSiteId ? { url: matomoUrl, siteId: matomoSiteId } : undefined,
 			proxy: { xffDepth },
 			http: { headersTimeoutSeconds, totalTimeoutSeconds },
 			etl: {
