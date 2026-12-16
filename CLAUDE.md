@@ -11,7 +11,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```sh
-pnpm dev                 # start dev server
+pnpm dev                 # Postgres (compose) + migrations + ETL worker (rebuilt on change) + vite dev
+pnpm dev:web             # vite dev alone
 pnpm check               # svelte-kit sync + svelte-check (type checking)
 pnpm lint                # prettier --check + eslint
 pnpm format              # prettier --write
