@@ -97,7 +97,8 @@ expires before a queued or retried job runs.
 
 Every outbound `fetch` goes through `fetchWithTimeout`: a headers timeout (`HTTP_HEADERS_TIMEOUT`,
 default 30 s) and an overall timeout including the body (`HTTP_TIMEOUT`, default 300 s). A timeout is a
-transient, readable job error. The existing 5 s NCBI timeout is kept (best-effort lookup).
+transient, readable job error. Transform and Load make no outbound calls
+([ADR 0005](adr/0005-faithful-arc-view.md)).
 
 ## As implemented
 

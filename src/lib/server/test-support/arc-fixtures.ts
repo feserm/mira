@@ -32,6 +32,9 @@ export interface MaterialSpec {
 	sample: string;
 	/** value of the "observation level" characteristic of the sample (default: plot) */
 	observationLevel?: string;
+	/** "external reference identifier" characteristic (MIAPPE biological material external ID);
+	 *  the column is only added when some material has one */
+	externalId?: string;
 }
 
 export interface StudySpec {
@@ -175,6 +178,12 @@ function growthTable(materials: MaterialSpec[]): ArcTable {
 		),
 		col((m) => CompositeCell.createTermFromString(m.observationLevel ?? 'plot'))
 	);
+	if (materials.some((m) => m.externalId)) {
+		table.AddColumn(
+			CompositeHeader.characteristic(term('external reference identifier', 'MS', 'MS:1000878')),
+			col((m) => CompositeCell.createTermFromString(m.externalId ?? ''))
+		);
+	}
 	table.AddColumn(
 		CompositeHeader.output(IOType.sample()),
 		col((m) => CompositeCell.freeText(m.sample))

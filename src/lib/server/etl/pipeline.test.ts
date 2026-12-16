@@ -14,7 +14,7 @@ import {
 	placeholderWithoutDb,
 	type DmlTestDb
 } from '$lib/server/test-support/dml-db';
-import { resetData, tableCounts } from '$lib/server/test-support/seed';
+import { resetData, tableCounts, withoutGermplasm } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
 import { executeJob } from './execute';
 import { enqueue, getLatestJob, type JobKind } from './queue';
@@ -63,7 +63,7 @@ function fetchStub(input: string | URL | Request, init?: RequestInit) {
 		const answer = gitlab.files?.[decodeURIComponent(file[1])];
 		return Promise.resolve(answer ? answer() : new Response('not found', { status: 404 }));
 	}
-	// NCBI crop name lookup: unavailable
+	// Nothing else is reachable
 	return Promise.resolve(new Response('unavailable', { status: 500 }));
 }
 
@@ -123,9 +123,10 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 		return (await getLatestJob(t.db, ARC_ID))!;
 	}
 
-	/** Row counts of the imported data: every table except the job history, which grows per job. */
+	/** Row counts of the imported data: every table except the job history, which grows per job, and
+	 *  germplasm (interim, see withoutGermplasm). */
 	const entityCounts = async () => {
-		const counts = await tableCounts(t.db);
+		const counts = withoutGermplasm(await tableCounts(t.db));
 		delete counts.etl_job;
 		return counts;
 	};

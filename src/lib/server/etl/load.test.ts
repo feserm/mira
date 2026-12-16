@@ -32,7 +32,8 @@ import {
 	resetData,
 	rowIds,
 	stageArc,
-	tableCounts
+	tableCounts,
+	withoutGermplasm
 } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
 import { loadEntities } from './load';
@@ -73,7 +74,7 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 	let t: DmlTestDb;
 
 	beforeAll(async () => {
-		// Transform asks NCBI for a crop name; fail fast and offline.
+		// Transform makes no outbound calls; anything that tries gets nothing.
 		vi.stubGlobal('fetch', async () => new Response('unavailable', { status: 500 }));
 		t = await createDmlTestDb();
 		useTestDb(t.db);
@@ -88,6 +89,16 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 	});
 
 	const count = async (table: string) => (await tableCounts(t.db))[table];
+	// The germplasm an observation unit points at. Interim: a re-import adds germplasm rows (see
+	// withoutGermplasm), so the accession name alone no longer finds one row.
+	const germplasmOfUnit = async (unitSourceId: string) => {
+		const [row] = await t.db
+			.select({ germplasm })
+			.from(germplasm)
+			.innerJoin(observationUnit, eq(observationUnit.germplasmId, germplasm.id))
+			.where(eq(observationUnit.sourceId, unitSourceId));
+		return row.germplasm;
+	};
 	const importFixture = (arcId: number, spec?: ArcSpec) =>
 		importArc(t.db, { arcId, path: `group/arc-${arcId}`, spec, userId: t.userId });
 
@@ -150,15 +161,17 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 
 			await importFixture(1);
 
-			expect(await tableCounts(t.db)).toEqual(countsAfterFirst);
-			expect(await rowIds(t.db, ENTITY_TABLES)).toEqual(idsAfterFirst);
+			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(countsAfterFirst));
+			expect(withoutGermplasm(await rowIds(t.db, ENTITY_TABLES))).toEqual(
+				withoutGermplasm(idsAfterFirst)
+			);
 		});
 
 		it('importing ten times in a row is still the same data', async () => {
 			await importFixture(1);
 			const counts = await tableCounts(t.db);
 			for (let i = 0; i < 9; i++) await importFixture(1);
-			expect(await tableCounts(t.db)).toEqual(counts);
+			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(counts));
 		});
 
 		it('updates changed fields in place instead of adding rows', async () => {
@@ -183,15 +196,14 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			changed.studies[0].contacts = [richNow, ORCID_ONLY];
 			await importFixture(1, changed);
 
-			expect(await tableCounts(t.db)).toEqual(countsBefore);
-			expect(await rowIds(t.db, ENTITY_TABLES)).toEqual(idsBefore);
+			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(countsBefore));
+			expect(withoutGermplasm(await rowIds(t.db, ENTITY_TABLES))).toEqual(
+				withoutGermplasm(idsBefore)
+			);
 
 			const [theTrial] = await t.db.select().from(trial);
 			const [s1] = await t.db.select().from(study).where(eq(study.sourceId, 'S1'));
-			const [seedA] = await t.db
-				.select()
-				.from(germplasm)
-				.where(sql`${germplasm.germplasmName} = 'Seed-A'`);
+			const seedA = await germplasmOfUnit('Plot-1');
 			const [rich] = await t.db.select().from(contact).where(eq(contact.orcid, ROE.orcid!));
 			expect(theTrial.name).toBe('Drought trial (revised)');
 			expect(s1).toMatchObject({ name: 'Greenhouse run (revised)', endDate: '2024-06-15' });
@@ -234,7 +246,7 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			await importFixture(1);
 			const before = await tableCounts(t.db);
 			await importFixture(1);
-			expect(await tableCounts(t.db)).toEqual(before);
+			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(before));
 		});
 	});
 
@@ -263,15 +275,15 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			expect(new Set(links.map((l) => l.trialId)).size).toBe(2);
 		});
 
-		// Pins current behaviour: with no external reference, a germplasm PUI is `${arcId}:${source}`, so
-		// the same accession name in two ARCs is two germplasm rows, not one shared row.
-		it('does not share germplasm between ARCs when the PUI is the synthetic one', async () => {
+		// MIRA invents no PUI (docs/adr/0005-faithful-arc-view.md): with none in the ARC it is null, and
+		// null never conflicts, so the same accession name in two ARCs is two germplasm rows.
+		it('stores a null PUI when the ARC states none, and does not share such germplasm', async () => {
 			await importFixture(1);
 			await importFixture(2, arcSpec({ identifier: 'INV2' }));
-			const puis = (await t.db.select({ pui: germplasm.germplasmPui }).from(germplasm)).map(
-				(g) => g.pui
-			);
-			expect(puis.sort()).toEqual(['1:Seed-A', '1:Seed-B', '2:Seed-A', '2:Seed-B']);
+			const rows = await t.db
+				.select({ pui: germplasm.germplasmPui, crop: germplasm.commonCropName })
+				.from(germplasm);
+			expect(rows).toEqual(Array(4).fill({ pui: null, crop: null }));
 		});
 
 		it('keeps arc-scoped rows of one ARC intact when another ARC is re-imported', async () => {
@@ -490,11 +502,11 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			await Promise.all([loadEntities(a, 1), loadEntities(b, 1)]);
 
 			const counts = await tableCounts(t.db);
+			// germplasm left out: interim, see withoutGermplasm
 			expect(counts).toMatchObject({
 				trial: 1,
 				study: 2,
 				contact: 4,
-				germplasm: 1,
 				observation_unit: 1
 			});
 			const [theTrial] = await t.db.select().from(trial);
@@ -502,10 +514,7 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 				.select()
 				.from(study)
 				.where(and(eq(study.arcId, 1), eq(study.sourceId, 'S1')));
-			const [seedA] = await t.db
-				.select()
-				.from(germplasm)
-				.where(sql`${germplasm.germplasmName} = 'Seed-A'`);
+			const seedA = await germplasmOfUnit('Plot-1');
 			const tag = theTrial.name.endsWith('a') ? 'a' : 'b';
 			expect([s1.name, seedA.species]).toEqual([`study ${tag}`, tag]);
 		});

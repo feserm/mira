@@ -1231,72 +1231,6 @@ const BRAPI_GERMPLASM_MCPD_SETTERS = new Map<
 	]
 ]);
 
-const NCBI_EUTILS_BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
-const NCBI_REQUEST_TIMEOUT_MS = 5000;
-
-/** Species (full binomial, since it already includes the genus) -> resolved common crop name,
- *  memoized in-process. The same handful of species recur across germplasm rows and ARCs, and the
- *  scientific-to-common-name mapping is effectively static reference data, so caching avoids
- *  re-querying NCBI for every germplasm row. */
-const commonCropNameCache = new Map<string, Promise<string | undefined>>();
-
-/** Looks up the NCBI Taxonomy "common name" for a scientific name via E-utils (esearch to resolve
- *  the tax id, then esummary for its commonname field) -- e.g. "Zea mays" -> "maize", "Solanum
- *  lycopersicum" -> "tomato". A genus-only lookup can't be used for this: several genera contain
- *  multiple economically distinct crops (Solanum tuberosum is Potato, Solanum lycopersicum is
- *  Tomato), so the full species binomial is required. Returns undefined on any network error,
- *  timeout, or unmatched name -- this is best-effort for a NOT NULL column with no MIAPPE source,
- *  not a hard dependency. */
-async function fetchNcbiCommonName(species: string): Promise<string | undefined> {
-	try {
-		const searchUrl = `${NCBI_EUTILS_BASE}/esearch.fcgi?db=taxonomy&retmode=json&term=${encodeURIComponent(`${species}[Scientific Name]`)}`;
-		const searchRes = await fetch(searchUrl, {
-			signal: AbortSignal.timeout(NCBI_REQUEST_TIMEOUT_MS)
-		});
-		if (!searchRes.ok) return undefined;
-		const searchJson = (await searchRes.json()) as { esearchresult?: { idlist?: string[] } };
-		const taxId = searchJson.esearchresult?.idlist?.[0];
-		if (!taxId) return undefined;
-
-		const summaryUrl = `${NCBI_EUTILS_BASE}/esummary.fcgi?db=taxonomy&retmode=json&id=${taxId}`;
-		const summaryRes = await fetch(summaryUrl, {
-			signal: AbortSignal.timeout(NCBI_REQUEST_TIMEOUT_MS)
-		});
-		if (!summaryRes.ok) return undefined;
-		const summaryJson = (await summaryRes.json()) as {
-			result?: Record<string, { commonname?: string }>;
-		};
-		const commonName = summaryJson.result?.[taxId]?.commonname?.trim();
-		return commonName ? commonName.charAt(0).toUpperCase() + commonName.slice(1) : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** MIAPPE keeps Genus and Species in separate columns, but NCBI matches on the full scientific name.
- *  A species that already carries its genus ("Zea mays") is used as is. */
-function scientificName(
-	genus: string | null | undefined,
-	species: string | null | undefined
-): string | undefined {
-	const sp = species?.trim();
-	if (!sp) return undefined;
-	const g = genus?.trim();
-	if (!g || /\s/.test(sp)) return sp;
-	return `${g} ${sp}`;
-}
-
-function commonCropNameForGermplasm(name: string | undefined): Promise<string | undefined> {
-	const key = name?.trim().toLowerCase();
-	if (!key) return Promise.resolve(undefined);
-	let cached = commonCropNameCache.get(key);
-	if (!cached) {
-		cached = fetchNcbiCommonName(key);
-		commonCropNameCache.set(key, cached);
-	}
-	return cached;
-}
-
 /* ------------------------------------------------------------------------------------------
  * ObservationUnit (MIAPPE) <-> ISA Sample / BrAPI ObservationUnit registries
  *
@@ -1526,7 +1460,8 @@ const BRAPI_OBSERVATION_UNIT_SETTERS = new Map<
  * Shared/reference entities (program, ...) are out of scope for this function — see the Load
  * stage for why. Observations and their variables come from `dataFiles`, the files the crate's
  * datamaps describe, as Extract staged them (see observations.ts); without them none are produced
- * and the report says why.
+ * and the report says why. Makes no outbound calls: the result depends on the staged crate and
+ * files alone, and a field the ARC does not state stays unset.
  */
 export async function transformRoCrate(
 	rawRoCrate: unknown,
@@ -1675,18 +1610,14 @@ export async function transformRoCrate(
 				);
 			}
 			germplasmDraft.germplasmName = germplasmDraft.germplasmName ?? material.sourceId;
-			// commonCropName/germplasmPui are NOT NULL columns with no MIAPPE source at all --
-			// a best-effort NCBI Taxonomy lookup and a synthetic PUI are the only options here,
-			// but only as a last resort: materialSourceDoi (via BRAPI_GERMPLASM_FROM_SOURCE_SETTERS
-			// above) is a real externally-authored identifier when the source data has one.
-			germplasmDraft.commonCropName =
-				(await commonCropNameForGermplasm(
-					scientificName(germplasmDraft.genus, germplasmDraft.species)
-				)) ?? '';
+			// Only what the ARC states (docs/adr/0005-faithful-arc-view.md): commonCropName has no
+			// MIAPPE source at all and stays null. germplasmPui is materialSourceDoi (via
+			// BRAPI_GERMPLASM_FROM_SOURCE_SETTERS above), else the material's first external ID
+			// (biologicalMaterialExtId, a characteristic in the ARC's own tables), else null.
 			germplasmDraft.germplasmPui =
 				germplasmDraft.germplasmPui ??
 				(germplasmDraft.externalReferences as ExternalReference[] | undefined)?.[0]?.referenceId ??
-				`${arcId}:${material.sourceId}`;
+				null;
 			fillGermplasmMcpdSynonyms(germplasmDraft);
 			germplasmRowBySourceId.set(material.sourceId, germplasmDraft as NewGermplasm);
 			germplasm.push(germplasmDraft as NewGermplasm);

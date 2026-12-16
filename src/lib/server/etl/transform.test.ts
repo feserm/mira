@@ -21,21 +21,11 @@ describe('getCrosswalk', () => {
 	});
 });
 
-// Transform looks up a crop's common name at NCBI. The stub knows maize ("mays" or "zea mays") and
-// answers 500 for anything else, so the best-effort fallback is exercised and no test touches the
-// network. Every requested URL is recorded.
-const ncbiRequests: string[] = [];
-function ncbiStub(url: string | URL | Request) {
-	const u = new URL(String(url));
-	ncbiRequests.push(u.toString());
-	const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-	const term = u.searchParams.get('term')?.toLowerCase();
-	if (u.pathname.endsWith('esearch.fcgi') && /^(zea )?mays\[scientific name\]$/.test(term ?? ''))
-		return json({ esearchresult: { idlist: ['4577'] } });
-	if (u.pathname.endsWith('esummary.fcgi') && u.searchParams.get('id') === '4577')
-		return json({ result: { '4577': { commonname: 'maize' } } });
-	return new Response('unavailable', { status: 500 });
-}
+// Transform makes no outbound calls (docs/adr/0005-faithful-arc-view.md). Any fetch is recorded and
+// refused, so a regression fails the dedicated test below instead of touching the network.
+const fetchSpy = vi.fn(async () => {
+	throw new Error('Transform must not fetch');
+});
 
 const ARC_ID = 7;
 const transform = (spec: ArcSpec = arcSpec(), arcId = ARC_ID) =>
@@ -43,10 +33,7 @@ const transform = (spec: ArcSpec = arcSpec(), arcId = ARC_ID) =>
 
 describe('transformRoCrate', () => {
 	beforeAll(() => {
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async (url: string | URL | Request) => ncbiStub(url))
-		);
+		vi.stubGlobal('fetch', fetchSpy);
 	});
 	afterAll(() => {
 		vi.unstubAllGlobals();
@@ -223,33 +210,32 @@ describe('transformRoCrate', () => {
 			]);
 		});
 
-		it('falls back to a synthetic PUI that is unique per ARC and source, and stable across runs', async () => {
-			const first = (await transform(arcSpec(), 7)).germplasm.map((g) => g.germplasmPui);
-			const again = (await transform(arcSpec(), 7)).germplasm.map((g) => g.germplasmPui);
-			const other = (await transform(arcSpec(), 8)).germplasm.map((g) => g.germplasmPui);
-			expect(first).toEqual(['7:Seed-A', '7:Seed-B']);
-			expect(again).toEqual(first);
-			expect(other).toEqual(['8:Seed-A', '8:Seed-B']);
+		it('makes no fetch calls', async () => {
+			fetchSpy.mockClear();
+			await transform();
+			expect(fetchSpy).not.toHaveBeenCalled();
 		});
 
-		it('takes the crop name from NCBI when available and leaves it empty when the lookup fails', async () => {
+		it('leaves germplasmPui null when the ARC states no identifier', async () => {
 			const { germplasm } = await transform();
-			expect(germplasm.map((g) => g.commonCropName)).toEqual(['Maize', '']);
+			expect(germplasm.map((g) => g.germplasmPui)).toEqual([null, null]);
 		});
 
-		// MIAPPE keeps genus and species apart, NCBI matches the full binomial. A unique species keeps this
-		// independent of the per-process lookup cache.
-		it('asks NCBI for the full binomial (genus + species)', async () => {
+		it("takes germplasmPui from the material's external ID in the ARC", async () => {
 			const spec = arcSpec();
 			spec.studies[0] = {
 				...spec.studies[0],
-				materials: [{ source: 'Seed-Q', genus: 'Qwertia', species: 'zzzfake', sample: 'Plot-Q' }]
+				materials: spec.studies[0].materials!.map((m, i) =>
+					i === 0 ? { ...m, externalId: 'DOI:10.25642/IPK/GBIS/1' } : m
+				)
 			};
-			await transform(spec);
-			const terms = ncbiRequests
-				.map((u) => new URL(u).searchParams.get('term')?.toLowerCase())
-				.filter(Boolean);
-			expect(terms).toContain('qwertia zzzfake[scientific name]');
+			const { germplasm } = await transform(spec);
+			expect(germplasm.map((g) => g.germplasmPui)).toEqual(['DOI:10.25642/IPK/GBIS/1', null]);
+		});
+
+		it('leaves commonCropName unset: MIAPPE has no source for it', async () => {
+			const { germplasm } = await transform();
+			expect(germplasm.map((g) => g.commonCropName ?? null)).toEqual([null, null]);
 		});
 
 		it('emits one observation unit per sample, typed by its observation level', async () => {
