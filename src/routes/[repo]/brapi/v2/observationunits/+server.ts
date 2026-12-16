@@ -9,6 +9,7 @@ import {
 	trial,
 	seedLot,
 	cross,
+	season,
 	studySeason
 } from '$lib/server/db/schema';
 import { resolveReadableArc } from '$lib/server/brapi/arc';
@@ -62,7 +63,8 @@ export const GET: RequestHandler = async (event) => {
 					db
 						.select({ studyId: studySeason.studyId })
 						.from(studySeason)
-						.where(eq(studySeason.seasonId, seasonDbId))
+						.innerJoin(season, eq(studySeason.seasonId, season.id))
+						.where(and(eq(season.arcId, arcId), eq(studySeason.seasonId, seasonDbId)))
 				)
 			: undefined,
 		externalReferenceFilter(params, observationUnit.externalReferences)
@@ -81,9 +83,21 @@ export const GET: RequestHandler = async (event) => {
 				crossName: cross.crossName
 			})
 			.from(observationUnit)
-			.leftJoin(germplasm, eq(observationUnit.germplasmId, germplasm.id))
-			.leftJoin(location, eq(observationUnit.locationId, location.id))
-			.leftJoin(program, eq(observationUnit.programId, program.id))
+			.leftJoin(
+				germplasm,
+				and(
+					eq(observationUnit.germplasmId, germplasm.id),
+					eq(germplasm.arcId, observationUnit.arcId)
+				)
+			)
+			.leftJoin(
+				location,
+				and(eq(observationUnit.locationId, location.id), eq(location.arcId, observationUnit.arcId))
+			)
+			.leftJoin(
+				program,
+				and(eq(observationUnit.programId, program.id), eq(program.arcId, observationUnit.arcId))
+			)
 			.leftJoin(study, eq(observationUnit.studyId, study.id))
 			.leftJoin(trial, eq(observationUnit.trialId, trial.id))
 			.leftJoin(seedLot, eq(observationUnit.seedLotId, seedLot.id))

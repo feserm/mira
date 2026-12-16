@@ -1,14 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import {
-	contact,
-	germplasm,
-	location,
-	observationUnit,
-	study,
-	trial,
-	trialContact
-} from '$lib/server/db/schema';
+import { contact, germplasm, location, observationUnit, study, trial } from '$lib/server/db/schema';
 import {
 	arcSpec,
 	GREENHOUSE_COMMENTS,
@@ -32,8 +24,7 @@ import {
 	resetData,
 	rowIds,
 	stageArc,
-	tableCounts,
-	withoutGermplasm
+	tableCounts
 } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
 import { loadEntities } from './load';
@@ -46,6 +37,7 @@ const emptyResult = (over: Partial<TransformResult> = {}): TransformResult => ({
 	trials: [],
 	studies: [],
 	contacts: [],
+	trialContacts: [],
 	studyContacts: [],
 	locations: [],
 	studyLocations: [],
@@ -64,10 +56,6 @@ const emptyResult = (over: Partial<TransformResult> = {}): TransformResult => ({
 	report: { variables: 0, observations: 0, dataFiles: [], warnings: [] },
 	...over
 });
-
-/** A result with one trial and the given investigation contacts: the smallest valid Load. */
-const trialWithContacts = (arcId: number, contacts: TransformResult['contacts']) =>
-	emptyResult({ trials: [{ arcId, sourceId: `T${arcId}`, name: `Trial ${arcId}` }], contacts });
 
 // Real Postgres, as the DML-only app role. Set TEST_DATABASE_URL to run (docs/testing.md).
 describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
@@ -89,16 +77,6 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 	});
 
 	const count = async (table: string) => (await tableCounts(t.db))[table];
-	// The germplasm an observation unit points at. Interim: a re-import adds germplasm rows (see
-	// withoutGermplasm), so the accession name alone no longer finds one row.
-	const germplasmOfUnit = async (unitSourceId: string) => {
-		const [row] = await t.db
-			.select({ germplasm })
-			.from(germplasm)
-			.innerJoin(observationUnit, eq(observationUnit.germplasmId, germplasm.id))
-			.where(eq(observationUnit.sourceId, unitSourceId));
-		return row.germplasm;
-	};
 	const importFixture = (arcId: number, spec?: ArcSpec) =>
 		importArc(t.db, { arcId, path: `group/arc-${arcId}`, spec, userId: t.userId });
 
@@ -161,17 +139,15 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 
 			await importFixture(1);
 
-			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(countsAfterFirst));
-			expect(withoutGermplasm(await rowIds(t.db, ENTITY_TABLES))).toEqual(
-				withoutGermplasm(idsAfterFirst)
-			);
+			expect(await tableCounts(t.db)).toEqual(countsAfterFirst);
+			expect(await rowIds(t.db, ENTITY_TABLES)).toEqual(idsAfterFirst);
 		});
 
 		it('importing ten times in a row is still the same data', async () => {
 			await importFixture(1);
 			const counts = await tableCounts(t.db);
 			for (let i = 0; i < 9; i++) await importFixture(1);
-			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(counts));
+			expect(await tableCounts(t.db)).toEqual(counts);
 		});
 
 		it('updates changed fields in place instead of adding rows', async () => {
@@ -196,14 +172,15 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			changed.studies[0].contacts = [richNow, ORCID_ONLY];
 			await importFixture(1, changed);
 
-			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(countsBefore));
-			expect(withoutGermplasm(await rowIds(t.db, ENTITY_TABLES))).toEqual(
-				withoutGermplasm(idsBefore)
-			);
+			expect(await tableCounts(t.db)).toEqual(countsBefore);
+			expect(await rowIds(t.db, ENTITY_TABLES)).toEqual(idsBefore);
 
 			const [theTrial] = await t.db.select().from(trial);
 			const [s1] = await t.db.select().from(study).where(eq(study.sourceId, 'S1'));
-			const seedA = await germplasmOfUnit('Plot-1');
+			const [seedA] = await t.db
+				.select()
+				.from(germplasm)
+				.where(sql`${germplasm.germplasmName} = 'Seed-A'`);
 			const [rich] = await t.db.select().from(contact).where(eq(contact.orcid, ROE.orcid!));
 			expect(theTrial.name).toBe('Drought trial (revised)');
 			expect(s1).toMatchObject({ name: 'Greenhouse run (revised)', endDate: '2024-06-15' });
@@ -233,8 +210,8 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 
 			expect(after.study).toBe(before.study - 1);
 			expect(after.trial_contact).toBe(before.trial_contact - 1);
-			// shared rows stay, the other ARC is untouched
-			expect(after.contact).toBe(before.contact);
+			// Pat was on the investigation and on S2 only, so ARC 1 no longer names Pat at all
+			expect(after.contact).toBe(before.contact - 1);
 			expect(after.trial).toBe(before.trial);
 			const [{ n }] = await t.db.execute<{ n: number }>(
 				sql`select count(*)::int as n from study where arc_id = 2`
@@ -246,44 +223,107 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			await importFixture(1);
 			const before = await tableCounts(t.db);
 			await importFixture(1);
-			expect(withoutGermplasm(await tableCounts(t.db))).toEqual(withoutGermplasm(before));
+			expect(await tableCounts(t.db)).toEqual(before);
 		});
 	});
 
-	describe('sharing between ARCs', () => {
-		it('shares contacts and locations across ARCs but keeps arc-scoped rows apart', async () => {
+	// docs/adr/0005-faithful-arc-view.md: every row belongs to one ARC, and loading one ARC never
+	// changes what another serves.
+	describe('per ARC', () => {
+		it('gives every ARC its own contacts, locations and germplasm, even when they are identical', async () => {
 			await importFixture(1);
-			const contactsAfterOne = await rowIds(t.db, ['contact', 'location']);
 			await importFixture(2, arcSpec({ identifier: 'INV2', title: 'Second trial' }));
 
 			const counts = await tableCounts(t.db);
-			// shared reference rows: not duplicated
-			expect(counts.contact).toBe(4);
-			expect(counts.location).toBe(1);
-			expect(await rowIds(t.db, ['contact', 'location'])).toEqual(contactsAfterOne);
-			// arc-scoped rows: one set per ARC, even though both ARCs call their studies S1 and S2
-			expect(counts.trial).toBe(2);
-			expect(counts.study).toBe(4);
-			expect(counts.observation_unit).toBe(4);
-			// the links are per ARC, pointing at the one shared contact
-			expect(counts.trial_contact).toBe(6);
-			const [rich] = await t.db.select().from(contact).where(eq(contact.orcid, ROE.orcid!));
-			const links = await t.db
-				.select()
-				.from(trialContact)
-				.where(eq(trialContact.contactId, rich.id));
-			expect(new Set(links.map((l) => l.trialId)).size).toBe(2);
+			expect(counts).toMatchObject({
+				trial: 2,
+				study: 4,
+				contact: 8,
+				location: 2,
+				germplasm: 4,
+				observation_unit: 4,
+				trial_contact: 6
+			});
+			// every link and reference stays inside its own ARC
+			const [{ n }] = await t.db.execute<{ n: number }>(sql`
+				select count(*)::int as n from trial_contact tc
+				join trial on trial.id = tc.trial_id join contact on contact.id = tc.contact_id
+				where trial.arc_id <> contact.arc_id`);
+			expect(n).toBe(0);
+			const [{ m }] = await t.db.execute<{ m: number }>(sql`
+				select count(*)::int as m from observation_unit ou
+				left join germplasm g on g.id = ou.germplasm_id left join location l on l.id = ou.location_id
+				where g.arc_id <> ou.arc_id or l.arc_id <> ou.arc_id`);
+			expect(m).toBe(0);
 		});
 
-		// MIRA invents no PUI (docs/adr/0005-faithful-arc-view.md): with none in the ARC it is null, and
-		// null never conflicts, so the same accession name in two ARCs is two germplasm rows.
-		it('stores a null PUI when the ARC states none, and does not share such germplasm', async () => {
+		// MIRA invents no PUI: with none in the ARC it is null.
+		it('stores a null PUI and crop name when the ARC states none', async () => {
 			await importFixture(1);
-			await importFixture(2, arcSpec({ identifier: 'INV2' }));
 			const rows = await t.db
 				.select({ pui: germplasm.germplasmPui, crop: germplasm.commonCropName })
 				.from(germplasm);
-			expect(rows).toEqual(Array(4).fill({ pui: null, crop: null }));
+			expect(rows).toEqual(Array(2).fill({ pui: null, crop: null }));
+		});
+
+		// The same accession (same PUI), person (same ORCID) and site (same name and institute) in two
+		// ARCs, described differently: each ARC keeps what it says, and re-importing one leaves the
+		// other's rows exactly as they were.
+		it('keeps passport data, contact and site per ARC, and a re-import of one leaves the other byte-identical', async () => {
+			const PUI = 'https://doi.org/10.25642/IPK/GBIS/70928';
+			const spec = (
+				identifier: string,
+				species: string,
+				email: string,
+				country: string
+			): ArcSpec => {
+				const s = arcSpec({ identifier, contacts: [{ ...ROE, email }] });
+				s.studies = [
+					{
+						...s.studies[0],
+						contacts: [],
+						comments: { ...GREENHOUSE_COMMENTS, 'Geographic location (country)': country },
+						materials: [
+							{ source: 'Seed-A', genus: 'Zea', species, sample: 'Plot-1', externalId: PUI }
+						]
+					}
+				];
+				return s;
+			};
+			await importFixture(1, spec('INV1', 'mays', 'rich@one.example.org', 'Germany'));
+			await importFixture(2, spec('INV2', 'mexicana', 'rich@two.example.org', 'Austria'));
+
+			const arcRows = async (arcId: number) => ({
+				germplasm: await t.db.select().from(germplasm).where(eq(germplasm.arcId, arcId)),
+				contact: await t.db.select().from(contact).where(eq(contact.arcId, arcId)),
+				location: await t.db.select().from(location).where(eq(location.arcId, arcId))
+			});
+			const one = await arcRows(1);
+			const two = await arcRows(2);
+			expect(one.germplasm.map((g) => [g.germplasmPui, g.species])).toEqual([[PUI, 'mays']]);
+			expect(two.germplasm.map((g) => [g.germplasmPui, g.species])).toEqual([[PUI, 'mexicana']]);
+			expect(one.contact.map((c) => [c.orcid, c.email])).toEqual([
+				[ROE.orcid, 'rich@one.example.org']
+			]);
+			expect(two.contact.map((c) => [c.orcid, c.email])).toEqual([
+				[ROE.orcid, 'rich@two.example.org']
+			]);
+			expect(one.location.map((l) => [l.name, l.countryName])).toEqual([['Site X', 'Germany']]);
+			expect(two.location.map((l) => [l.name, l.countryName])).toEqual([['Site X', 'Austria']]);
+
+			// ARC 2's maintainer updates the passport data, the contact and the site
+			await importFixture(2, spec('INV2', 'diploperennis', 'rich@three.example.org', 'Italy'));
+			expect(await arcRows(1)).toEqual(one); // every column, timestamps included
+			const twoAgain = await arcRows(2);
+			expect(twoAgain.germplasm[0]).toMatchObject({
+				id: two.germplasm[0].id,
+				species: 'diploperennis'
+			});
+			expect(twoAgain.contact[0]).toMatchObject({
+				id: two.contact[0].id,
+				email: 'rich@three.example.org'
+			});
+			expect(twoAgain.location[0]).toMatchObject({ id: two.location[0].id, countryName: 'Italy' });
 		});
 
 		it('keeps arc-scoped rows of one ARC intact when another ARC is re-imported', async () => {
@@ -293,55 +333,58 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			await importFixture(2, arcSpec({ identifier: 'INV2', title: 'Renamed' }));
 			expect(await t.db.select().from(study).where(eq(study.arcId, 1))).toEqual(arcOne);
 		});
+
+		it('prunes a germplasm, contact and location the ARC no longer names, and only in that ARC', async () => {
+			await importFixture(1);
+			await importFixture(2, arcSpec({ identifier: 'INV2' }));
+			const before = await tableCounts(t.db);
+
+			const smaller = arcSpec();
+			smaller.contacts = smaller.contacts.filter((c) => c !== QUILL);
+			smaller.studies[0] = {
+				...smaller.studies[0],
+				comments: { 'Start date of study': '2024-03-01' }, // no site fields: no location
+				materials: smaller.studies[0].materials!.filter((m) => m.source === 'Seed-A')
+			};
+			await importFixture(1, smaller);
+
+			const after = await tableCounts(t.db);
+			expect(after.germplasm).toBe(before.germplasm - 1);
+			expect(after.contact).toBe(before.contact - 1);
+			expect(after.location).toBe(before.location - 1);
+			const names = async (arcId: number) => ({
+				germplasm: (
+					await t.db
+						.select({ n: germplasm.germplasmName })
+						.from(germplasm)
+						.where(eq(germplasm.arcId, arcId))
+				)
+					.map((r) => r.n)
+					.sort(),
+				contact: (
+					await t.db.select({ n: contact.name }).from(contact).where(eq(contact.arcId, arcId))
+				)
+					.map((r) => r.n)
+					.sort(),
+				location: (
+					await t.db.select({ n: location.name }).from(location).where(eq(location.arcId, arcId))
+				).map((r) => r.n)
+			});
+			expect(await names(1)).toEqual({
+				germplasm: ['Seed-A'],
+				contact: ['Ona Orc', 'Pat Poe', 'Rich Roe'],
+				location: []
+			});
+			expect((await names(2)).germplasm).toEqual(['Seed-A', 'Seed-B']);
+			expect((await names(2)).location).toEqual(['Site X']);
+		});
 	});
 
-	describe('contact identity: ORCID, then e-mail, then name + institute', () => {
-		const load = async (arcId: number, contacts: TransformResult['contacts']) => {
-			await stageArc(t.db, arcId, `group/arc-${arcId}`);
-			await loadEntities(trialWithContacts(arcId, contacts), arcId);
-		};
+	describe('contact links', () => {
+		const RICH = `orcid:${ROE.orcid}`;
 
-		it('treats the same ORCID as the same person even when e-mail and name differ', async () => {
-			await load(1, [{ name: 'R. Roe', orcid: ROE.orcid, email: 'old@example.org' }]);
-			await load(2, [{ name: 'Rich Roe', orcid: ROE.orcid, email: 'new@example.org' }]);
-			const rows = await t.db.select().from(contact);
-			expect(rows).toHaveLength(1);
-			expect(rows[0]).toMatchObject({ name: 'Rich Roe', email: 'new@example.org' });
-		});
-
-		it('treats the same e-mail as the same person when there is no ORCID', async () => {
-			await load(1, [{ name: 'P. Poe', email: POE.email }]);
-			await load(2, [{ name: 'Pat Poe', email: POE.email, instituteName: 'Example Institute' }]);
-			const rows = await t.db.select().from(contact);
-			expect(rows).toHaveLength(1);
-			expect(rows[0].name).toBe('Pat Poe');
-		});
-
-		it('treats the same name and institute as the same person when there is no ORCID or e-mail', async () => {
-			await load(1, [
-				{ name: QUILL.firstName + ' ' + QUILL.lastName, instituteName: 'Sample Station' }
-			]);
-			await load(2, [
-				{ name: QUILL.firstName + ' ' + QUILL.lastName, instituteName: 'Sample Station' }
-			]);
-			expect(await count('contact')).toBe(1);
-		});
-
-		it('keeps people apart: same name at another institute, different ORCIDs, different e-mails', async () => {
-			await load(1, [
-				{ name: 'Sam Same', instituteName: 'Institute A' },
-				{ name: 'Sam Same', instituteName: 'Institute B' },
-				{ name: 'Sam Same', orcid: '0000-0003-0000-0001', instituteName: 'Institute A' },
-				{ name: 'Sam Same', orcid: '0000-0003-0000-0002', instituteName: 'Institute A' },
-				{ name: 'Sam Same', email: 'sam1@example.org', instituteName: 'Institute A' },
-				{ name: 'Sam Same', email: 'sam2@example.org', instituteName: 'Institute A' }
-			]);
-			expect(await count('contact')).toBe(6);
-		});
-
-		it('links one shared contact to a trial and to its studies exactly once, however often it repeats', async () => {
+		it('links a contact to the trial and to its studies exactly once, however often it repeats', async () => {
 			await stageArc(t.db, 1, 'group/arc-1');
-			const person = { name: 'Rich Roe', orcid: ROE.orcid, email: ROE.email };
 			await loadEntities(
 				emptyResult({
 					trials: [{ arcId: 1, sourceId: 'T1', name: 'T' }],
@@ -349,11 +392,12 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 						{ arcId: 1, sourceId: 'S1', name: 'S1' },
 						{ arcId: 1, sourceId: 'S2', name: 'S2' }
 					],
-					contacts: [person, person],
+					contacts: [{ arcId: 1, sourceId: RICH, name: 'Rich Roe', orcid: ROE.orcid }],
+					trialContacts: [RICH, RICH],
 					studyContacts: [
-						{ studySourceId: 'S1', contact: person },
-						{ studySourceId: 'S1', contact: person },
-						{ studySourceId: 'S2', contact: person }
+						{ studySourceId: 'S1', contactSourceId: RICH },
+						{ studySourceId: 'S1', contactSourceId: RICH },
+						{ studySourceId: 'S2', contactSourceId: RICH }
 					]
 				}),
 				1
@@ -363,18 +407,34 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			expect(await count('study_contact')).toBe(2);
 		});
 
-		// A contact imported without an ORCID that later gains one is the same row, not a duplicate email.
-		it('accepts a contact that gains an ORCID between two imports', async () => {
-			await load(1, [{ name: 'Pat Poe', email: POE.email }]);
-			await load(1, [{ name: 'Pat Poe', email: POE.email, orcid: '0000-0004-0000-0001' }]);
-			expect(await count('contact')).toBe(1);
-			const [row] = await t.db.select().from(contact).where(eq(contact.email, POE.email!));
-			expect(row.orcid).toBe('0000-0004-0000-0001');
+		it('refuses a link to a contact the result does not contain, and writes nothing', async () => {
+			await stageArc(t.db, 1, 'group/arc-1');
+			await expect(
+				loadEntities(
+					emptyResult({
+						trials: [{ arcId: 1, sourceId: 'T1', name: 'T' }],
+						trialContacts: ['email:nobody@example.org']
+					}),
+					1
+				)
+			).rejects.toThrow(/Contact "email:nobody@example.org" not found/);
+			expect(await count('trial')).toBe(0);
 		});
 
-		it('still links people with no usable name, once per occurrence', async () => {
-			await load(1, [{ orcid: ORCID_ONLY.orcid }]);
-			expect(await count('trial_contact')).toBe(1);
+		// Gaining an ORCID changes the contact's sourceId (email: -> orcid:): a new row replaces the
+		// old one, which is pruned. Within one ARC that is the same person, still listed once.
+		it('replaces a contact that gains an ORCID between two imports', async () => {
+			await importFixture(1);
+			const withOrcid = arcSpec();
+			const patNow = { ...POE, orcid: '0000-0004-0000-0001' };
+			withOrcid.contacts = [ROE, patNow, QUILL];
+			withOrcid.studies[1] = { ...withOrcid.studies[1], contacts: [patNow] };
+			await importFixture(1, withOrcid);
+			const pats = await t.db.select().from(contact).where(eq(contact.email, POE.email!));
+			expect(pats.map((c) => [c.sourceId, c.orcid])).toEqual([
+				['orcid:0000-0004-0000-0001', '0000-0004-0000-0001']
+			]);
+			expect(await count('contact')).toBe(4);
 		});
 	});
 
@@ -502,11 +562,11 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			await Promise.all([loadEntities(a, 1), loadEntities(b, 1)]);
 
 			const counts = await tableCounts(t.db);
-			// germplasm left out: interim, see withoutGermplasm
 			expect(counts).toMatchObject({
 				trial: 1,
 				study: 2,
 				contact: 4,
+				germplasm: 1,
 				observation_unit: 1
 			});
 			const [theTrial] = await t.db.select().from(trial);
@@ -514,7 +574,10 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 				.select()
 				.from(study)
 				.where(and(eq(study.arcId, 1), eq(study.sourceId, 'S1')));
-			const seedA = await germplasmOfUnit('Plot-1');
+			const [seedA] = await t.db
+				.select()
+				.from(germplasm)
+				.where(sql`${germplasm.germplasmName} = 'Seed-A'`);
 			const tag = theTrial.name.endsWith('a') ? 'a' : 'b';
 			expect([s1.name, seedA.species]).toEqual([`study ${tag}`, tag]);
 		});

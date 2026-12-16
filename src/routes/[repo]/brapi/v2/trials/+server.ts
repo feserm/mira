@@ -118,7 +118,8 @@ export const GET: RequestHandler = async (event) => {
 					db
 						.select({ id: trialContact.trialId })
 						.from(trialContact)
-						.where(eq(trialContact.contactId, contactDbId))
+						.innerJoin(contact, eq(trialContact.contactId, contact.id))
+						.where(and(eq(contact.arcId, arcId), eq(trialContact.contactId, contactDbId)))
 				)
 			: undefined,
 		studyFilter,
@@ -134,7 +135,7 @@ export const GET: RequestHandler = async (event) => {
 		db
 			.select({ trial, programName: program.name })
 			.from(trial)
-			.leftJoin(program, eq(trial.programId, program.id))
+			.leftJoin(program, and(eq(trial.programId, program.id), eq(program.arcId, trial.arcId)))
 			.where(where)
 			.orderBy(sortOrderParam === 'desc' ? desc(sortColumn) : asc(sortColumn))
 			.limit(pageSize)
@@ -148,7 +149,7 @@ export const GET: RequestHandler = async (event) => {
 				.select({ trialId: trialContact.trialId, contact })
 				.from(trialContact)
 				.innerJoin(contact, eq(trialContact.contactId, contact.id))
-				.where(inArray(trialContact.trialId, trialIds))
+				.where(and(inArray(trialContact.trialId, trialIds), eq(contact.arcId, arcId)))
 		: [];
 
 	const contactsByTrial = new Map<string, BrapiContact[]>();

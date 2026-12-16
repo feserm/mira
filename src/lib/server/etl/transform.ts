@@ -38,16 +38,16 @@ import {
 	type StudyVariableLink
 } from './observations';
 
-/** A study-level contact, paired with the ARC identifier of the study it belongs to
- *  (studies aren't upserted yet at transform time, so they have no database id to link by). */
+/** A study-level contact, by the ARC identifiers of the study and of the contact (neither is
+ *  upserted yet at transform time, so there is no database id to link by). */
 export interface StudyContactLink {
 	studySourceId: string;
-	contact: NewContact;
+	contactSourceId: string;
 }
 
 export interface StudyLocationLink {
 	studySourceId: string;
-	location: NewLocation;
+	locationSourceId: string;
 }
 
 /** An observation unit, paired with the ARC identifier of the study it belongs to (studies
@@ -57,19 +57,21 @@ export interface StudyObservationUnitLink {
 	observationUnit: NewObservationUnit;
 }
 
-/** An observation unit, paired with the (object-identity-shared, see result.germplasm) Germplasm
- *  row it was sampled from -- germplasm isn't upserted yet at transform time, so
- *  observationUnit.germplasmId can't be set directly (same WeakMap-by-reference pattern load.ts
- *  already uses for study.locationId via StudyLocationLink). */
+/** An observation unit, paired with the sourceId of the Germplasm row it was sampled from --
+ *  germplasm isn't upserted yet at transform time, so observationUnit.germplasmId can't be set
+ *  directly. */
 export interface ObservationUnitGermplasmLink {
 	observationUnit: NewObservationUnit;
-	germplasm: NewGermplasm;
+	germplasmSourceId: string;
 }
 
 export interface TransformResult {
 	trials: NewTrial[];
 	studies: NewStudy[];
+	/** Every person the ARC names, once per sourceId (see contactSourceId). */
 	contacts: NewContact[];
+	/** sourceIds of the investigation's contacts, linked to the ARC's single trial. */
+	trialContacts: string[];
 	studyContacts: StudyContactLink[];
 	locations: NewLocation[];
 	studyLocations: StudyLocationLink[];
@@ -394,8 +396,9 @@ function formatVancouverCitation(authors?: string, title?: string): string | und
 /** Not in sssom.tsv yet (no MIAPPE Person/Role crosswalk rows), so contacts are still built by
  *  reading the ISA Person shape directly, same as before -- factored out only to avoid
  *  duplicating it between investigation- and study-level contacts. */
-function toBrapiContact(person: IsaPerson): NewContact {
-	return {
+function toBrapiContact(person: IsaPerson, arcId: number): NewContact {
+	const contact: NewContact = {
+		arcId,
 		name: [person.FirstName, person.MidInitials, person.LastName].filter(Boolean).join(' '),
 		email: person.EMail,
 		orcid: person.ORCID,
@@ -405,6 +408,58 @@ function toBrapiContact(person: IsaPerson): NewContact {
 				.join(', ') || undefined,
 		instituteName: person.Affiliation
 	};
+	contact.sourceId = contactSourceId(contact);
+	return contact;
+}
+
+/** A contact's identity inside one ARC: ORCID, else e-mail, else name + institute -- in that order
+ *  of how reliably ISA-Tab contacts carry each one (ORCID is rare, e-mail usual, a name always
+ *  present). Only ever compared within the ARC (docs/adr/0005-faithful-arc-view.md): the same
+ *  person on the investigation and on several studies is one row, and nothing links them to other
+ *  ARCs. */
+function contactSourceId(contact: NewContact): string {
+	const orcid = contact.orcid?.trim();
+	if (orcid) return `orcid:${orcid}`;
+	const email = contact.email?.trim();
+	if (email) return `email:${email}`;
+	return `name:${contact.name ?? ''}|${contact.instituteName ?? ''}`;
+}
+
+/** JSON with object keys sorted, so two rows built by different code paths compare by content. */
+function canonical(value: unknown): string {
+	return JSON.stringify(value, (_, v: unknown) =>
+		v && typeof v === 'object' && !Array.isArray(v)
+			? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+			: v
+	);
+}
+
+/** One row per sourceId, in order of first appearance, the last occurrence winning. Two occurrences that disagree are an
+ *  inconsistency in the ARC: MIRA does not pick the "right" one, it says so in the import report
+ *  and the maintainer fixes the ARC. */
+function lastPerSourceId<T extends { sourceId?: string | null }>(
+	rows: T[],
+	what: string,
+	warnings: string[]
+): T[] {
+	const bySourceId = new Map<string, T>();
+	const reported = new Set<string>();
+	for (const row of rows) {
+		const key = row.sourceId!;
+		const previous = bySourceId.get(key);
+		if (previous && canonical(previous) !== canonical(row) && !reported.has(key)) {
+			reported.add(key);
+			const fields = [...new Set([...Object.keys(previous), ...Object.keys(row)])].filter(
+				(field) => canonical(previous[field as keyof T]) !== canonical(row[field as keyof T])
+			);
+			warnings.push(
+				`${what} "${key}" appears more than once with different ${fields.join(', ')}; ` +
+					`the last occurrence was imported.`
+			);
+		}
+		bySourceId.set(key, row); // keeps the first occurrence's position, takes the last one's values
+	}
+	return [...bySourceId.values()];
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -1456,12 +1511,13 @@ const BRAPI_OBSERVATION_UNIT_SETTERS = new Map<
 ]);
 
 /**
- * Maps a staged ISA RO-Crate (JSON-LD) into BrAPI entities.
- * Shared/reference entities (program, ...) are out of scope for this function — see the Load
- * stage for why. Observations and their variables come from `dataFiles`, the files the crate's
- * datamaps describe, as Extract staged them (see observations.ts); without them none are produced
- * and the report says why. Makes no outbound calls: the result depends on the staged crate and
- * files alone, and a field the ARC does not state stays unset.
+ * Maps a staged ISA RO-Crate (JSON-LD) into BrAPI entities, every one of them tagged with `arcId`
+ * and identified by a sourceId that is unique within this ARC only
+ * (docs/adr/0005-faithful-arc-view.md). Program, season and the other tables without an ISA source
+ * yet are not produced. Observations and their variables come from `dataFiles`, the files the
+ * crate's datamaps describe, as Extract staged them (see observations.ts); without them none are
+ * produced and the report says why. Makes no outbound calls: the result depends on the staged
+ * crate and files alone, and a field the ARC does not state stays unset.
  */
 export async function transformRoCrate(
 	rawRoCrate: unknown,
@@ -1509,14 +1565,16 @@ export async function transformRoCrate(
 	});
 	const trial = trialDraft as NewTrial;
 
-	const contacts: NewContact[] = investigation.Contacts.map(toBrapiContact);
+	const investigationContacts = investigation.Contacts.map((person) =>
+		toBrapiContact(person, arcId)
+	);
 
 	// Study -> Study & Location: driven by sssom.tsv via the MIAPPE pivot, same engine as the
 	// investigation block above (see the registries above this function for why one accessor map
 	// feeds two setter maps). A study only contributes a Location row if the crosswalk actually
 	// populated at least one location-relevant field -- most studies won't carry site/geography
 	// Comments at all, and emitting an all-fallback-name Location for every study would just be
-	// noise the Load stage would have to dedupe back out.
+	// noise.
 	const studies: NewStudy[] = [];
 	const locations: NewLocation[] = [];
 	const studyLocations: StudyLocationLink[] = [];
@@ -1546,18 +1604,36 @@ export async function transformRoCrate(
 		);
 		if (Object.keys(locationDraft).length > 0) {
 			locationDraft.name = locationDraft.name ?? `${arcStudy.Identifier} location`;
-			const location = locationDraft as NewLocation;
-			locations.push(location);
-			studyLocations.push({ studySourceId: arcStudy.Identifier, location });
+			// Two studies at the same site share one location row within the ARC.
+			locationDraft.sourceId = `${locationDraft.name}|${locationDraft.instituteName ?? ''}`;
+			locationDraft.arcId = arcId;
+			locations.push(locationDraft as NewLocation);
+			studyLocations.push({
+				studySourceId: arcStudy.Identifier,
+				locationSourceId: locationDraft.sourceId
+			});
 		}
 	}
 
-	const studyContacts: StudyContactLink[] = investigation.Studies.flatMap((arcStudy) =>
+	const studyContactRows = investigation.Studies.flatMap((arcStudy) =>
 		arcStudy.Contacts.map((person) => ({
 			studySourceId: arcStudy.Identifier,
-			contact: toBrapiContact(person)
+			contact: toBrapiContact(person, arcId)
 		}))
 	);
+	const studyContacts: StudyContactLink[] = studyContactRows.map(({ studySourceId, contact }) => ({
+		studySourceId,
+		contactSourceId: contact.sourceId!
+	}));
+	// Investigation contacts first, then each study's, in ARC order: "last" means the same here as
+	// it does in the import report.
+	const entityWarnings: string[] = [];
+	const contacts = lastPerSourceId(
+		[...investigationContacts, ...studyContactRows.map(({ contact }) => contact)],
+		'Contact',
+		entityWarnings
+	);
+	const trialContacts = [...new Set(investigationContacts.map((c) => c.sourceId!))];
 
 	// BiologicalMaterial -> Germplasm: driven by sssom.tsv via the MIAPPE pivot, same engine as
 	// above, but the "source" objects aren't ISA classes directly -- they're resolved by walking
@@ -1578,7 +1654,7 @@ export async function transformRoCrate(
 		for (const material of resolveBiologicalMaterials(arcStudy)) {
 			if (germplasmRowBySourceId.has(material.sourceId)) continue;
 
-			const germplasmDraft: Partial<NewGermplasm> = {};
+			const germplasmDraft: Partial<NewGermplasm> = { arcId, sourceId: material.sourceId };
 			applyMiappeCrosswalk(
 				material,
 				germplasmDraft,
@@ -1679,12 +1755,8 @@ export async function transformRoCrate(
 			});
 
 			const germplasmSourceId = resolveSourceName(processLinks, unitRow.sourceId);
-			const germplasmRow = germplasmRowBySourceId.get(germplasmSourceId);
-			if (germplasmRow) {
-				observationUnitGermplasm.push({
-					observationUnit: observationUnitRow,
-					germplasm: germplasmRow
-				});
+			if (germplasmRowBySourceId.has(germplasmSourceId)) {
+				observationUnitGermplasm.push({ observationUnit: observationUnitRow, germplasmSourceId });
 			}
 		}
 	}
@@ -1703,8 +1775,9 @@ export async function transformRoCrate(
 		trials: [trial],
 		studies,
 		contacts,
+		trialContacts,
 		studyContacts,
-		locations,
+		locations: lastPerSourceId(locations, 'Location', entityWarnings),
 		studyLocations,
 		germplasm,
 		observationUnits,
@@ -1718,6 +1791,9 @@ export async function transformRoCrate(
 		observations: measured.observations,
 		images: [],
 		events: [],
-		report: measured.report
+		report: {
+			...measured.report,
+			warnings: [...entityWarnings, ...measured.report.warnings]
+		}
 	};
 }

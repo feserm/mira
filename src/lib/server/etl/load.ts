@@ -19,8 +19,6 @@ import {
 	image,
 	event
 } from '$lib/server/db/schema';
-import type { NewContact, NewLocation } from '$lib/types/brapi/core';
-import type { NewGermplasm } from '$lib/types/brapi/germplasm';
 import type { NewObservationUnit } from '$lib/types/brapi/phenotyping';
 import type { TransformResult } from './transform';
 import { lockArc } from './queue';
@@ -75,9 +73,9 @@ async function upsertArcScoped(
 }
 
 /**
- * The ARC is the source of truth, so an arc-scoped row whose source id is no longer in the import
- * was removed from the ARC and must stop being served. Contacts, locations and germplasm are shared
- * with other ARCs and are never deleted here; only their links to this ARC are pruned.
+ * The ARC is the source of truth, so a row whose source id is no longer in the import was removed
+ * from the ARC and must stop being served. Every BrAPI table is per ARC
+ * (docs/adr/0005-faithful-arc-view.md), so this never touches another ARC's rows.
  */
 async function pruneArcScoped(
 	tx: Tx,
@@ -99,104 +97,20 @@ async function pruneArcScoped(
 }
 
 /**
- * Contacts are shared reference rows, not arc-scoped: they dedupe globally, preferring ORCID,
- * then email, then name + institute — in that order of how reliably ISA-Tab contacts actually
- * carry each one (ORCID is rare, email usually present, name always present). Nulls never
- * conflict in Postgres, so each tier only kicks in once the row lacks every identifier above
- * it (see the partial unique index backing the name+institute tier). Upserted one row at a
- * time — a batch RETURNING has no reliable key to correlate a returned row back to its input
- * row when several contacts in the same batch share no identifier, so linking them to the
- * right trial/study would be guesswork.
- */
-async function upsertContact(tx: Tx, row: NewContact): Promise<string> {
-	// A contact first imported without an ORCID and since given one has no ORCID match, but its
-	// email row exists: the plain insert below would hit the unique email constraint and abort the
-	// whole Load. Update that row (it gains the ORCID) instead.
-	if (row.orcid && row.email) {
-		const [byOrcid] = await tx
-			.select({ id: contact.id })
-			.from(contact)
-			.where(eq(contact.orcid, row.orcid));
-		if (!byOrcid) {
-			const [byEmail] = await tx
-				.update(contact)
-				.set(row)
-				.where(eq(contact.email, row.email))
-				.returning({ id: contact.id });
-			if (byEmail) return byEmail.id;
-		}
-	}
-	const insert = tx.insert(contact).values(row);
-	const conflict = row.orcid
-		? { target: contact.orcid }
-		: row.email
-			? { target: contact.email }
-			: row.name
-				? {
-						target: [contact.name, contact.instituteName],
-						targetWhere: sql`${contact.orcid} is null and ${contact.email} is null`
-					}
-				: undefined;
-	const [{ id }] = await (
-		conflict
-			? insert.onConflictDoUpdate({ ...conflict, set: conflictUpdateSet(contact) as never })
-			: insert
-	).returning({ id: contact.id });
-	return id;
-}
-
-/**
- * Locations are shared reference rows, not arc-scoped (like contacts): they dedupe globally
- * on (name, instituteName), the unique constraint backing this table — there's no ORCID/email
- * equivalent for a location, so that's the only tier. Studies hold their location via a plain
- * `locationId` FK column (not a join table, since a study has at most one location), so this
- * must resolve before the study row is built rather than linked afterward like study_contact.
- */
-async function upsertLocation(tx: Tx, row: NewLocation): Promise<string> {
-	const [{ id }] = await tx
-		.insert(location)
-		.values(row)
-		.onConflictDoUpdate({
-			target: [location.name, location.instituteName],
-			set: conflictUpdateSet(location) as never
-		})
-		.returning({ id: location.id });
-	return id;
-}
-
-/**
- * Germplasm is a shared reference row, not arc-scoped (like contact/location): the same
- * accession can be reused across ARCs, so it dedupes globally on germplasmPui, the one
- * MIAPPE-independent identifier transform.ts always fills in (falling back to a synthetic
- * `${arcId}:${sourceId}` when the source data has no external reference id — see transform.ts).
- */
-async function upsertGermplasm(tx: Tx, row: NewGermplasm): Promise<string> {
-	const [{ id }] = await tx
-		.insert(germplasm)
-		.values(row)
-		.onConflictDoUpdate({
-			target: germplasm.germplasmPui,
-			set: conflictUpdateSet(germplasm) as never
-		})
-		.returning({ id: germplasm.id });
-	return id;
-}
-
-/**
- * Persists a Transform stage result into the arc-scoped BrAPI tables, upserting on
- * (arc_id, source_id). Studies are attached to the ARC's single trial, and contacts
- * (globally deduped — see upsertContact) are linked to their owning trial or study via
- * trial_contact / study_contact; locations (also globally deduped — see upsertLocation)
- * are linked via study.locationId. Germplasm (also globally deduped — see upsertGermplasm) is
- * upserted standalone. Observation units are linked to their owning study via studyId, resolved
- * from result.studyObservationUnits now that studies have an id, to the germplasm they were
+ * Persists a Transform stage result into the BrAPI tables, every one of them per ARC and upserted on
+ * (arc_id, source_id) — so loading one ARC never changes what another serves. Studies are attached
+ * to the ARC's single trial, and contacts are linked to their owning trial or study via
+ * trial_contact / study_contact, by contact sourceId; locations are linked via study.locationId, by
+ * location sourceId. Germplasm is upserted standalone. Observation units are linked to their
+ * owning study via studyId, resolved from result.studyObservationUnits now that studies have an
+ * id, to the germplasm they were
  * sampled from via germplasmId, resolved from result.observationUnitGermplasm now that germplasm
  * has an id, to the ARC's single trial via trialId, taken directly from trialId above (no link
  * array needed, unlike studyId/germplasmId, since every observation unit belongs to the same one
  * trial), and to a location via locationId, inherited from its study's location (looked up in
  * locationIdByStudySourceId by the same studySourceId, since an observation unit has no location
- * of its own in the source data). Other shared/reference entities (program, ...) are out of scope
- * — see transform.ts for why.
+ * of its own in the source data). Program, season and the other tables Transform doesn't populate
+ * yet are left alone.
  */
 export async function loadEntities(result: TransformResult, arcId: number): Promise<void> {
 	await db.transaction(async (tx) => {
@@ -208,7 +122,7 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		// transformRoCrate emits investigation-level contacts and studies, which belong to
 		// that investigation's single trial (exactly one trial per ARC by construction).
 		// Fail loudly rather than silently drop or mislink them if that ever changes.
-		const needsTrial = result.contacts.length > 0 || result.studies.length > 0;
+		const needsTrial = result.trialContacts.length > 0 || result.studies.length > 0;
 		if (needsTrial && trialRows.length !== 1) {
 			throw new Error(
 				`Expected exactly one trial to attach studies/contacts to, got ${trialRows.length}`
@@ -216,27 +130,30 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		}
 		const trialId = trialRows[0]?.id;
 
-		const trialContactIds: string[] = [];
-		for (const contactRow of result.contacts) {
-			const contactId = await upsertContact(tx, contactRow);
-			trialContactIds.push(contactId);
+		const idsBySourceId = async (table: ArcScopedTable, rows: Record<string, unknown>[]) =>
+			new Map((await upsertArcScoped(tx, table, rows)).map((r) => [r.sourceId, r.id]));
+		const contactIdOf = (sourceId: string) => {
+			const contactId = contactIds.get(sourceId);
+			if (!contactId) throw new Error(`Contact "${sourceId}" not found while linking it`);
+			return contactId;
+		};
+
+		const contactIds = await idsBySourceId(contact, result.contacts);
+		const trialContactIds = result.trialContacts.map(contactIdOf);
+		for (const contactId of trialContactIds) {
 			await tx
 				.insert(trialContact)
 				.values({ trialId: trialId!, contactId })
 				.onConflictDoNothing({ target: [trialContact.trialId, trialContact.contactId] });
 		}
 
-		// A NewLocation object is shared by reference between result.locations and its
-		// StudyLocationLink (see transform.ts), so a WeakMap keyed on that reference is enough
-		// to carry the upserted id from one to the other without a natural business key.
-		const locationIdByRow = new WeakMap<NewLocation, string>();
-		for (const locationRow of result.locations) {
-			locationIdByRow.set(locationRow, await upsertLocation(tx, locationRow));
-		}
+		// Studies hold their location via a plain locationId column (a study has at most one), so
+		// locations must be upserted before the study rows are built.
+		const locationIds = await idsBySourceId(location, result.locations);
 		const locationIdByStudySourceId = new Map(
-			result.studyLocations.map(({ studySourceId, location: locationRow }) => [
+			result.studyLocations.map(({ studySourceId, locationSourceId }) => [
 				studySourceId,
-				locationIdByRow.get(locationRow)
+				locationIds.get(locationSourceId)
 			])
 		);
 
@@ -252,12 +169,12 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		const studyIdBySourceId = new Map(studyRows.map((s) => [s.sourceId, s.id]));
 
 		const studyContactKeys = new Set<string>();
-		for (const { studySourceId, contact: contactRow } of result.studyContacts) {
+		for (const { studySourceId, contactSourceId } of result.studyContacts) {
 			const studyId = studyIdBySourceId.get(studySourceId);
 			if (!studyId) {
 				throw new Error(`Study "${studySourceId}" not found while linking its contacts`);
 			}
-			const contactId = await upsertContact(tx, contactRow);
+			const contactId = contactIdOf(contactSourceId);
 			studyContactKeys.add(`${studyId}:${contactId}`);
 			await tx
 				.insert(studyContact)
@@ -265,20 +182,12 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 				.onConflictDoNothing({ target: [studyContact.studyId, studyContact.contactId] });
 		}
 
-		// A NewGermplasm object is shared by reference between result.germplasm and its
-		// ObservationUnitGermplasmLink entries (see transform.ts), same WeakMap-by-reference
-		// pattern as locationIdByRow above, since germplasm has no arc-scoped sourceId of its own
-		// to key a plain Map by (it dedupes globally on germplasmPui instead).
-		const germplasmIdByRow = new WeakMap<NewGermplasm, string>();
-		for (const germplasmRow of result.germplasm) {
-			germplasmIdByRow.set(germplasmRow, await upsertGermplasm(tx, germplasmRow));
-		}
+		const germplasmIds = await idsBySourceId(germplasm, result.germplasm);
 
 		// Studies are already upserted above, so (unlike study.locationId) each observation unit's
 		// studyId can be resolved directly off studyIdBySourceId -- the WeakMap here only carries
-		// that resolved id from result.studyObservationUnits (keyed by object reference, same as
-		// locationIdByRow above, since a NewObservationUnit row has no natural key of its own yet)
-		// across to the row itself just before insert.
+		// that resolved id from result.studyObservationUnits (keyed by object reference, since the
+		// link holds the NewObservationUnit row itself) across to the row just before insert.
 		const studyIdByObservationUnitRow = new WeakMap<NewObservationUnit, string>();
 		for (const { studySourceId, observationUnit: unitRow } of result.studyObservationUnits) {
 			const studyId = studyIdBySourceId.get(studySourceId);
@@ -288,11 +197,8 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 			studyIdByObservationUnitRow.set(unitRow, studyId);
 		}
 		const germplasmIdByObservationUnitRow = new WeakMap<NewObservationUnit, string>();
-		for (const {
-			observationUnit: unitRow,
-			germplasm: germplasmRow
-		} of result.observationUnitGermplasm) {
-			const germplasmId = germplasmIdByRow.get(germplasmRow);
+		for (const { observationUnit: unitRow, germplasmSourceId } of result.observationUnitGermplasm) {
+			const germplasmId = germplasmIds.get(germplasmSourceId);
 			if (germplasmId) germplasmIdByObservationUnitRow.set(unitRow, germplasmId);
 		}
 
@@ -322,8 +228,6 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		const unitBySourceId = new Map(unitRows.map((row) => [row.sourceId, row]));
 
 		// Trait, method and scale first: a variable needs all three ids (see observations.ts).
-		const idsBySourceId = async (table: ArcScopedTable, rows: Record<string, unknown>[]) =>
-			new Map((await upsertArcScoped(tx, table, rows)).map((r) => [r.sourceId, r.id]));
 		const traitIds = await idsBySourceId(trait, result.traits);
 		const methodIds = await idsBySourceId(method, result.methods);
 		const scaleIds = await idsBySourceId(scale, result.scales);
@@ -459,6 +363,21 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 						and(eq(studyContact.studyId, link.studyId), eq(studyContact.contactId, link.contactId))
 					);
 			}
+		}
+
+		// Last, once nothing kept points at them any more: studies and observation units reference
+		// locations, observation units and observations reference germplasm, without a cascade.
+		for (const [table, rows] of [
+			[contact, result.contacts],
+			[location, result.locations],
+			[germplasm, result.germplasm]
+		] as const) {
+			await pruneArcScoped(
+				tx,
+				table,
+				arcId,
+				rows.map((r) => r.sourceId)
+			);
 		}
 	});
 }
