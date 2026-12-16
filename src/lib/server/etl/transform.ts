@@ -18,15 +18,25 @@ import type {
 import type { ExternalReference } from '$lib/types/brapi/common';
 import type {
 	NewObservationUnit,
-	NewObservation,
 	NewImage,
 	NewBrapiEvent,
-	NewObservationVariable,
+	NewTrait,
+	NewMethod,
+	NewScale,
 	ObservationUnitPosition
 } from '$lib/types/brapi/phenotyping';
+import type { ImportReport } from '$lib/types/etl';
 import { ARC, type OntologyAnnotation, type CompositeColumn } from '@nfdi4plants/arctrl';
 import sssomRaw from './sssom.tsv?raw';
 import { logger } from '$lib/server/log';
+import { readDataFiles } from './datamap';
+import {
+	buildObservations,
+	type ObservationDraft,
+	type ObservationVariableDraft,
+	type StagedDataFile,
+	type StudyVariableLink
+} from './observations';
 
 /** A study-level contact, paired with the ARC identifier of the study it belongs to
  *  (studies aren't upserted yet at transform time, so they have no database id to link by). */
@@ -67,10 +77,17 @@ export interface TransformResult {
 	observationUnits: NewObservationUnit[];
 	studyObservationUnits: StudyObservationUnitLink[];
 	observationUnitGermplasm: ObservationUnitGermplasmLink[];
-	observationVariables: NewObservationVariable[];
-	observations: NewObservation[];
+	/** Arc-scoped, like the variables that reference them by sourceId (see observations.ts). */
+	traits: NewTrait[];
+	methods: NewMethod[];
+	scales: NewScale[];
+	observationVariables: ObservationVariableDraft[];
+	studyObservationVariables: StudyVariableLink[];
+	observations: ObservationDraft[];
 	images: NewImage[];
 	events: NewBrapiEvent[];
+	/** What happened to the ARC's data files; stored on the staging row and shown on the ARC page. */
+	report: ImportReport;
 }
 
 /* ==========================================================================================
@@ -1507,11 +1524,14 @@ const BRAPI_OBSERVATION_UNIT_SETTERS = new Map<
 /**
  * Maps a staged ISA RO-Crate (JSON-LD) into BrAPI entities.
  * Shared/reference entities (program, ...) are out of scope for this function — see the Load
- * stage for why.
+ * stage for why. Observations and their variables come from `dataFiles`, the files the crate's
+ * datamaps describe, as Extract staged them (see observations.ts); without them none are produced
+ * and the report says why.
  */
 export async function transformRoCrate(
 	rawRoCrate: unknown,
-	arcId: number
+	arcId: number,
+	dataFiles: StagedDataFile[] = []
 ): Promise<TransformResult> {
 	const investigation = ARC.fromROCrateJsonString(JSON.stringify(rawRoCrate));
 
@@ -1738,6 +1758,16 @@ export async function transformRoCrate(
 		}
 	}
 
+	// Datamap + data files -> variables and observations. Not driven by sssom.tsv: the values sit
+	// in the data files, not in ISA fields (see observations.ts for the rules).
+	const unitsBySample = new Map(
+		studyObservationUnits.map(({ studySourceId, observationUnit }) => [
+			observationUnit.sourceId!,
+			{ studySourceId }
+		])
+	);
+	const measured = buildObservations(arcId, readDataFiles(rawRoCrate), dataFiles, unitsBySample);
+
 	return {
 		trials: [trial],
 		studies,
@@ -1749,9 +1779,14 @@ export async function transformRoCrate(
 		observationUnits,
 		studyObservationUnits,
 		observationUnitGermplasm,
-		observations: [],
-		observationVariables: [],
+		traits: measured.traits,
+		methods: measured.methods,
+		scales: measured.scales,
+		observationVariables: measured.observationVariables,
+		studyObservationVariables: measured.studyObservationVariables,
+		observations: measured.observations,
 		images: [],
-		events: []
+		events: [],
+		report: measured.report
 	};
 }

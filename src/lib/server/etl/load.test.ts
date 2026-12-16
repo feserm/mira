@@ -52,10 +52,15 @@ const emptyResult = (over: Partial<TransformResult> = {}): TransformResult => ({
 	observationUnits: [],
 	studyObservationUnits: [],
 	observationUnitGermplasm: [],
+	traits: [],
+	methods: [],
+	scales: [],
 	observationVariables: [],
+	studyObservationVariables: [],
 	observations: [],
 	images: [],
 	events: [],
+	report: { variables: 0, observations: 0, dataFiles: [], warnings: [] },
 	...over
 });
 

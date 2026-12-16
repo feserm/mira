@@ -57,6 +57,13 @@
       "when": 1793006055751,
       "tag": "0007_auth_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797408113744,
+      "tag": "0008_observations",
+      "breakpoints": true
     }
   ]
 }

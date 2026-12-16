@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { roCrateStaging } from '$lib/server/db/schema';
+import { roCrateDataFile, roCrateStaging } from '$lib/server/db/schema';
 import { extractRoCrate } from './extract';
 import { transformRoCrate } from './transform';
+import type { StagedDataFile } from './observations';
 import { loadEntities } from './load';
 import { errorMessage, isTransient } from './errors';
 import { markStagingStepFailed, type JobStep } from './queue';
@@ -45,6 +46,18 @@ export async function resetDownstream(
 	await db.update(roCrateStaging).set(set).where(eq(roCrateStaging.arcId, arcId));
 }
 
+/** The data files Extract downloaded for the ARC (see observations.ts for what Transform does with them). */
+function readStagedDataFiles(arcId: number): Promise<StagedDataFile[]> {
+	return db
+		.select({
+			path: roCrateDataFile.path,
+			content: roCrateDataFile.content,
+			error: roCrateDataFile.error
+		})
+		.from(roCrateDataFile)
+		.where(eq(roCrateDataFile.arcId, arcId));
+}
+
 export async function runExtractStep(ctx: StepContext, arcId: number): Promise<StepResult> {
 	try {
 		await extractRoCrate(await ctx.getToken(), ctx.userId, arcId);
@@ -60,10 +73,11 @@ export async function runTransformStep(
 	rawRoCrate: unknown
 ): Promise<StepResult> {
 	try {
-		await transformRoCrate(rawRoCrate, arcId);
+		const result = await transformRoCrate(rawRoCrate, arcId, await readStagedDataFiles(arcId));
 		await db
 			.update(roCrateStaging)
 			.set({
+				importReport: result.report,
 				transformStatus: 'success',
 				transformedAt: new Date(),
 				transformedBy: ctx.userId,
@@ -82,11 +96,12 @@ export async function runLoadStep(
 	rawRoCrate: unknown
 ): Promise<StepResult> {
 	try {
-		const result = await transformRoCrate(rawRoCrate, arcId);
+		const result = await transformRoCrate(rawRoCrate, arcId, await readStagedDataFiles(arcId));
 		await loadEntities(result, arcId);
 		await db
 			.update(roCrateStaging)
 			.set({
+				importReport: result.report,
 				loadStatus: 'success',
 				loadedAt: new Date(),
 				loadedBy: ctx.userId,

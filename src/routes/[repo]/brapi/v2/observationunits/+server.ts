@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import {
 	observationUnit,
@@ -12,6 +12,10 @@ import {
 	studySeason
 } from '$lib/server/db/schema';
 import { resolveReadableArc } from '$lib/server/brapi/arc';
+import {
+	externalReferenceFilter,
+	observationUnitLevelFilters
+} from '$lib/server/brapi/observation-unit-filters';
 import type { BrapiObservationUnit } from '$lib/types/brapi/phenotyping';
 import {
 	brapiJson,
@@ -39,41 +43,7 @@ export const GET: RequestHandler = async (event) => {
 	const trialDbId = params.get('trialDbId');
 	const observationUnitDbId = params.get('observationUnitDbId');
 	const observationUnitName = params.get('observationUnitName');
-	const observationUnitLevelName = params.get('observationUnitLevelName');
-	const observationUnitLevelOrder = params.get('observationUnitLevelOrder');
-	const observationUnitLevelCode = params.get('observationUnitLevelCode');
-	const levelRelationshipName = params.get('observationUnitLevelRelationshipName');
-	const levelRelationshipOrder = params.get('observationUnitLevelRelationshipOrder');
-	const levelRelationshipCode = params.get('observationUnitLevelRelationshipCode');
-	const levelRelationshipDbId = params.get('observationUnitLevelRelationshipDbId');
 	const seasonDbId = params.get('seasonDbId');
-	const externalReferenceId = params.get('externalReferenceId');
-	const externalReferenceSource = params.get('externalReferenceSource');
-
-	const externalReferenceFilter: Record<string, string> = {};
-	if (externalReferenceId) externalReferenceFilter.referenceId = externalReferenceId;
-	if (externalReferenceSource) externalReferenceFilter.referenceSource = externalReferenceSource;
-
-	// `observationLevelRelationships` is an array of ancestor levels on
-	// `observationUnitPosition`, so matching it needs an EXISTS over its elements rather than a
-	// single jsonb path lookup (used for `observationLevel`, which isn't an array). Only built
-	// when at least one of the four related params is present.
-	const levelRelationshipFilter =
-		levelRelationshipName ||
-		levelRelationshipOrder ||
-		levelRelationshipCode ||
-		levelRelationshipDbId
-			? sql`exists (
-					select 1
-					from jsonb_array_elements(
-						coalesce(${observationUnit.observationUnitPosition}->'observationLevelRelationships', '[]'::jsonb)
-					) as rel
-					where (${levelRelationshipName}::text is null or rel->>'levelName' = ${levelRelationshipName})
-						and (${levelRelationshipOrder}::text is null or rel->>'levelOrder' = ${levelRelationshipOrder})
-						and (${levelRelationshipCode}::text is null or rel->>'levelCode' = ${levelRelationshipCode})
-						and (${levelRelationshipDbId}::text is null or rel->>'observationUnitDbId' = ${levelRelationshipDbId})
-				)`
-			: undefined;
 
 	const where = and(
 		eq(observationUnit.arcId, arcId),
@@ -85,16 +55,7 @@ export const GET: RequestHandler = async (event) => {
 		trialDbId ? eq(observationUnit.trialId, trialDbId) : undefined,
 		observationUnitDbId ? eq(observationUnit.id, observationUnitDbId) : undefined,
 		observationUnitName ? eq(observationUnit.observationUnitName, observationUnitName) : undefined,
-		observationUnitLevelName
-			? sql`${observationUnit.observationUnitPosition}->'observationLevel'->>'levelName' = ${observationUnitLevelName}`
-			: undefined,
-		observationUnitLevelOrder
-			? sql`${observationUnit.observationUnitPosition}->'observationLevel'->>'levelOrder' = ${observationUnitLevelOrder}`
-			: undefined,
-		observationUnitLevelCode
-			? sql`${observationUnit.observationUnitPosition}->'observationLevel'->>'levelCode' = ${observationUnitLevelCode}`
-			: undefined,
-		levelRelationshipFilter,
+		...observationUnitLevelFilters(params),
 		seasonDbId
 			? inArray(
 					observationUnit.studyId,
@@ -104,9 +65,7 @@ export const GET: RequestHandler = async (event) => {
 						.where(eq(studySeason.seasonId, seasonDbId))
 				)
 			: undefined,
-		Object.keys(externalReferenceFilter).length
-			? sql`${observationUnit.externalReferences} @> ${JSON.stringify([externalReferenceFilter])}::jsonb`
-			: undefined
+		externalReferenceFilter(params, observationUnit.externalReferences)
 	);
 
 	const [rows, [{ totalCount }]] = await Promise.all([

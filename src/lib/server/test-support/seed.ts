@@ -5,6 +5,7 @@ import { roCrateStaging } from '$lib/server/db/schema';
 import { loadEntities } from '$lib/server/etl/load';
 import { transformRoCrate } from '$lib/server/etl/transform';
 import { arcSpec, roCrate, type ArcSpec } from './arc-fixtures';
+import { addDatamap, type DatamapSpec } from './datamap-fixtures';
 import type { AppDb } from './dml-db';
 
 /** The `ro_crate_staging` row every arc-scoped table points at (Extract creates it in production). */
@@ -15,13 +16,20 @@ export async function stageArc(db: AppDb, arcId: number, path: string, userId?: 
 		.onConflictDoUpdate({ target: roCrateStaging.arcId, set: { path } });
 }
 
-/** Stage an ARC and run the real Transform and Load on a generated fixture. */
+/** Stage an ARC and run the real Transform and Load on a generated fixture, with the data files of
+ *  the given datamaps as Extract would have staged them. */
 export async function importArc(
 	db: AppDb,
-	opts: { arcId: number; path: string; spec?: ArcSpec; userId?: string }
+	opts: { arcId: number; path: string; spec?: ArcSpec; userId?: string; datamaps?: DatamapSpec[] }
 ) {
 	await stageArc(db, opts.arcId, opts.path, opts.userId);
-	const result = await transformRoCrate(roCrate(opts.spec ?? arcSpec()), opts.arcId);
+	let crate = roCrate(opts.spec ?? arcSpec());
+	const dataFiles = (opts.datamaps ?? []).map((datamap) => {
+		const added = addDatamap(crate, datamap);
+		crate = added.crate;
+		return added.dataFile;
+	});
+	const result = await transformRoCrate(crate, opts.arcId, dataFiles);
 	await loadEntities(result, opts.arcId);
 	return result;
 }
@@ -68,7 +76,13 @@ export const ENTITY_TABLES = [
 	'study_contact',
 	'location',
 	'germplasm',
-	'observation_unit'
+	'observation_unit',
+	'trait',
+	'method',
+	'scale',
+	'observation_variable',
+	'study_observation_variable',
+	'observation'
 ];
 
 /** Removes everything a test may have written (the DML role cannot TRUNCATE), keeping the seeded

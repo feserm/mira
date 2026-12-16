@@ -24,6 +24,10 @@ import { GET as germplasmGET } from './germplasm/+server';
 import { GET as mcpdGET } from './germplasm/[germplasmDbId]/mcpd/+server';
 import { GET as locationsGET } from './locations/+server';
 import { GET as observationUnitsGET } from './observationunits/+server';
+import { GET as observationsGET } from './observations/+server';
+import { GET as observationGET } from './observations/[observationDbId]/+server';
+import { GET as variablesGET } from './variables/+server';
+import { GET as variableGET } from './variables/[observationVariableDbId]/+server';
 import { GET as serverinfoGET } from './serverinfo/+server';
 import { GET as studiesGET } from './studies/+server';
 import { GET as trialsGET } from './trials/+server';
@@ -40,7 +44,9 @@ const LIST_ENDPOINTS: [string, BrapiHandler, string, string][] = [
 	['studies', studiesGET, 'studyDbId', 'studyDbId'],
 	['locations', locationsGET, 'locationDbId', 'locationDbId'],
 	['observationunits', observationUnitsGET, 'observationUnitDbId', 'observationUnitDbId'],
-	['germplasm', germplasmGET, 'germplasmDbId', 'germplasmDbId']
+	['germplasm', germplasmGET, 'germplasmDbId', 'germplasmDbId'],
+	['observations', observationsGET, 'observationDbId', 'observationDbId'],
+	['variables', variablesGET, 'observationVariableDbId', 'observationVariableDbId']
 ];
 
 describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only role)', () => {
@@ -241,6 +247,37 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only r
 			const betaOnly = await idOf('beta', 'Seed-C');
 			expect((await call(REPOS.alpha, betaOnly)).status).toBe(404);
 			expect((await call(REPOS.alpha, '00000000-0000-4000-8000-000000000000')).status).toBe(404);
+		});
+	});
+
+	describe.each([
+		['observations/{observationDbId}', observationGET, observationsGET, 'observationDbId'],
+		['variables/{observationVariableDbId}', variableGET, variablesGET, 'observationVariableDbId']
+	] as const)('%s', (_name, detail, list, idField) => {
+		const call = (repo: string, id: string, locals?: ReturnType<typeof anonymousLocals>) =>
+			callBrapi(detail as BrapiHandler, { repo, params: { [idField]: id }, locals });
+		const firstId = async (repo: string) =>
+			(await callBrapi(list as BrapiHandler, { repo })).body.result.data[0][idField] as string;
+
+		it('answers 401 without a user and 404 for an unknown [repo]', async () => {
+			const id = await firstId(REPOS.alpha);
+			expect((await call(REPOS.alpha, id, anonymousLocals())).status).toBe(401);
+			expect((await call('No/Such-Arc', id)).status).toBe(404);
+		});
+
+		it('returns the same item as the list, in the single-result envelope', async () => {
+			const [item] = (await callBrapi(list as BrapiHandler, { repo: REPOS.alpha })).body.result
+				.data;
+			const { status, body } = await call(REPOS.alpha, item[idField]);
+			expect(status).toBe(200);
+			expect(body.metadata).toEqual({ datafiles: [], status: [] });
+			expect(body.result).toEqual(item);
+		});
+
+		it("answers 404 for another ARC's id, an unknown id and an id that is not a UUID", async () => {
+			expect((await call(REPOS.alpha, await firstId(REPOS.beta))).status).toBe(404);
+			expect((await call(REPOS.alpha, '00000000-0000-4000-8000-000000000000')).status).toBe(404);
+			expect((await call(REPOS.alpha, 'not-a-uuid')).status).toBe(404);
 		});
 	});
 

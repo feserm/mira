@@ -4,6 +4,7 @@
 	import { visibilityBadgeClass } from '$lib/utils/gitlab';
 	import PipelineSteps from '$lib/components/etl/PipelineSteps.svelte';
 	import JobStatus from '$lib/components/etl/JobStatus.svelte';
+	import ImportReport from '$lib/components/etl/ImportReport.svelte';
 	import type { JobView } from '$lib/types/etl';
 	import IconX from '@tabler/icons-svelte-runes/icons/x';
 	import type { PageProps } from './$types';
@@ -140,6 +141,9 @@
 
 			<JobStatus {job} />
 			<PipelineSteps staging={data.staging} busy={active} />
+			{#if data.staging?.importReport}
+				<ImportReport report={data.staging.importReport} />
+			{/if}
 
 			{#if data.brapiRepo}
 				<a

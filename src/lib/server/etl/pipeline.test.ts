@@ -2,6 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { eq } from 'drizzle-orm';
 import { roCrateStaging, type EtlJob } from '$lib/server/db/schema';
 import { arcSpec, roCrate } from '$lib/server/test-support/arc-fixtures';
+import {
+	addDatamap,
+	PLANT_HEIGHT_COLUMN,
+	SAMPLE_COLUMN
+} from '$lib/server/test-support/datamap-fixtures';
 import { useTestDb } from '$lib/server/test-support/db-mock';
 import {
 	createDmlTestDb,
@@ -33,6 +38,8 @@ interface GitlabStub {
 	/** responses for successive downloads of the RO-Crate; the last one repeats */
 	crate: (() => Response)[];
 	project: () => Response;
+	/** repository files by path */
+	files?: Record<string, () => Response>;
 }
 let gitlab: GitlabStub;
 const seen: { url: string; authorization: string | null }[] = [];
@@ -49,6 +56,13 @@ function fetchStub(input: string | URL | Request, init?: RequestInit) {
 	}
 	if (url.startsWith('https://gitlab.test/api/v4/projects/42?'))
 		return Promise.resolve(gitlab.project());
+	const file = url.match(
+		/^https:\/\/gitlab\.test\/api\/v4\/projects\/42\/repository\/files\/([^/]+)\/raw\?/
+	);
+	if (file) {
+		const answer = gitlab.files?.[decodeURIComponent(file[1])];
+		return Promise.resolve(answer ? answer() : new Response('not found', { status: 404 }));
+	}
 	// NCBI crop name lookup: unavailable
 	return Promise.resolve(new Response('unavailable', { status: 500 }));
 }
@@ -156,6 +170,66 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 		const gitlabCalls = seen.filter((c) => c.url.startsWith('https://gitlab.test'));
 		expect(gitlabCalls).toHaveLength(2);
 		expect(gitlabCalls.every((c) => c.authorization === `Bearer ${TOKEN}`)).toBe(true);
+	});
+
+	describe('data files', () => {
+		const DATA = 'assays/pheno/dataset/data.tsv';
+		const MISSING = 'assays/pheno/dataset/gone.tsv';
+
+		beforeEach(() => {
+			const withData = addDatamap(roCrate(arcSpec()), {
+				path: DATA,
+				columns: [PLANT_HEIGHT_COLUMN, SAMPLE_COLUMN],
+				rows: [
+					['10,5', 'Plot-1'],
+					['12', 'Plot-2']
+				],
+				samples: [{ name: 'Plot-1' }, { name: 'Plot-2' }]
+			});
+			const withMissing = addDatamap(withData.crate, {
+				path: MISSING,
+				columns: [PLANT_HEIGHT_COLUMN, SAMPLE_COLUMN],
+				rows: [],
+				samples: [{ name: 'Plot-1' }]
+			});
+			gitlab = {
+				crate: [() => json(withMissing.crate)],
+				project: () => json({ id: ARC_ID, path: PATH, default_branch: 'main' }),
+				files: { [DATA]: () => new Response(Buffer.from(withData.dataFile.content!)) }
+			};
+		});
+
+		it('downloads the datamap files from the default branch (LFS resolved) and loads their observations', async () => {
+			const job = await runJob('full');
+			expect(job.state).toBe('succeeded');
+
+			const fileCalls = seen.filter((c) => c.url.includes('/repository/files/'));
+			expect(fileCalls.map((c) => new URL(c.url).searchParams.toString())).toEqual([
+				'ref=main&lfs=true',
+				'ref=main&lfs=true'
+			]);
+			expect(fileCalls.every((c) => c.authorization === `Bearer ${TOKEN}`)).toBe(true);
+
+			expect(await tableCounts(t.db)).toMatchObject({
+				ro_crate_data_file: 2,
+				observation_variable: 1,
+				observation: 2,
+				study_observation_variable: 1
+			});
+			const report = (await staging()).importReport!;
+			expect(report).toMatchObject({ variables: 1, observations: 2 });
+			expect(report.dataFiles.map((f) => [f.path, f.observations, f.error])).toEqual([
+				[DATA, 2, undefined],
+				[MISSING, 0, 'not found on branch main']
+			]);
+		});
+
+		it('fails Extract, to be retried, when PLANTdataHUB cannot deliver a file (503)', async () => {
+			gitlab.files![DATA] = () => new Response('busy', { status: 503 });
+			const job = await runJob('full', 1);
+			expect(job).toMatchObject({ state: 'failed' });
+			expect(job.error).toMatch(/could not deliver assays\/pheno\/dataset\/data\.tsv \(503\)/);
+		});
 	});
 
 	it('importing the same ARC twice through the pipeline leaves the row counts unchanged', async () => {

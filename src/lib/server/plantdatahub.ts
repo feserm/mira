@@ -106,3 +106,10 @@ export async function getArc(token: string, id: string): Promise<GitlabProjectDe
 export function roCrateDownloadUrl(id: string): string {
 	return `${PLANTDATAHUB_URL}/api/v4/projects/${encodeURIComponent(id)}/packages/generic/isa_arc_json/0.0.1/arc-ro-crate-metadata.json`;
 }
+
+/** A file of the ARC's repository at `ref`. `lfs=true` makes GitLab return the content of a Git LFS
+ *  file rather than its pointer (ARC data files usually are in LFS). */
+export function repositoryFileUrl(id: string, path: string, ref: string): string {
+	const params = new URLSearchParams({ ref, lfs: 'true' });
+	return `${PLANTDATAHUB_URL}/api/v4/projects/${encodeURIComponent(id)}/repository/files/${encodeURIComponent(path)}/raw?${params}`;
+}

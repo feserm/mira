@@ -15,6 +15,10 @@ overrides:
   # uuid: GHSA-w5hq-g745-h8pq (prod, via @nfdi4plants/arctrl > @nfdi4plants/exceljs, which pins ^8.3.0). Crosses a major, but
   # exceljs only calls v4() through require('uuid'), which uuid 11 still ships as CJS. Drop once exceljs moves to uuid >=11.1.1.
   uuid@8: ^11.1.1
+  # unzipper: GHSA-2756-j7rr-9464 (prod, via @nfdi4plants/arctrl > @nfdi4plants/exceljs, which pins ^0.10.11). Crosses a 0.x
+  # minor, but exceljs only calls unzipper.Parse({ forceStream: true }) in its streaming workbook reader, which 0.12 keeps (and
+  # MIRA never reads workbooks). Drop once exceljs moves to unzipper >=0.12.5.
+  unzipper@0: ^0.12.5
   # esbuild: GHSA-67mh-4wv8-2f99 (dev only, via drizzle-kit > @esbuild-kit/esm-loader > @esbuild-kit/core-utils, which pins ~0.18.20).
   # drizzle-kit itself already depends on esbuild ^0.25.4. Drop once drizzle-kit stops depending on @esbuild-kit (deprecated).
   '@esbuild-kit/core-utils>esbuild': ^0.25.4

@@ -1,9 +1,17 @@
 /** Three imported ARCs for the BrAPI handler tests, seeded through the real Transform and Load:
- *  - alpha: the default fixture (site X, germplasm Seed-A/Seed-B)
- *  - beta: different studies, site and germplasm; shares one contact (Rich Roe) with alpha
+ *  - alpha: the default fixture (site X, germplasm Seed-A/Seed-B), with observations of two
+ *    variables on two dates (ALPHA_DATAMAP)
+ *  - beta: different studies, site and germplasm; shares one contact (Rich Roe) with alpha; its own
+ *    plant-height observations (same datamap column as alpha's, but a variable of its own)
  *  - gamma: a different ARC that uses the same site X as alpha (a shared location row)
  *  Names are chosen so that data of one ARC is recognisable inside another ARC's response. */
 import { arcSpec, GREENHOUSE_COMMENTS, ROE, type ArcSpec, type PersonSpec } from './arc-fixtures';
+import {
+	DATE_COLUMN,
+	PLANT_HEIGHT_COLUMN,
+	SAMPLE_COLUMN,
+	type DatamapSpec
+} from './datamap-fixtures';
 import type { DmlTestDb } from './dml-db';
 import { importArc } from './seed';
 
@@ -55,9 +63,46 @@ const gammaSpec: ArcSpec = arcSpec({
 	]
 });
 
+/** 5 observations: plant height on both plots on two dates, a tassel score on Plot-2's second date. */
+export const ALPHA_DATAMAP: DatamapSpec = {
+	path: 'assays/pheno/dataset/alpha.tsv',
+	columns: [
+		DATE_COLUMN,
+		PLANT_HEIGHT_COLUMN,
+		{ label: 'tassel', header: 'Tassel', unitText: ';tassel' },
+		SAMPLE_COLUMN
+	],
+	rows: [
+		['2024-03-10', '10', 'NA', 'Plot-1'],
+		['2024-03-10', '12,5', 'NA', 'Plot-2'],
+		['2024-04-10', '30', 'NA', 'Plot-1'],
+		['2024-04-10', '41', 'Tassel', 'Plot-2']
+	],
+	samples: [{ name: 'Plot-1' }, { name: 'Plot-2' }]
+};
+
+const BETA_DATAMAP: DatamapSpec = {
+	path: 'assays/pheno/dataset/beta.tsv',
+	columns: [DATE_COLUMN, PLANT_HEIGHT_COLUMN, SAMPLE_COLUMN],
+	rows: [['2024-05-01', '99', 'Beta-Plot-1']],
+	samples: [{ name: 'Beta-Plot-1' }]
+};
+
 export async function seedBrapiFixture(t: DmlTestDb) {
 	const opts = { userId: t.userId };
-	await importArc(t.db, { arcId: ARC_IDS.alpha, path: REPOS.alpha, spec: arcSpec(), ...opts });
-	await importArc(t.db, { arcId: ARC_IDS.beta, path: REPOS.beta, spec: betaSpec, ...opts });
+	await importArc(t.db, {
+		arcId: ARC_IDS.alpha,
+		path: REPOS.alpha,
+		spec: arcSpec(),
+		datamaps: [ALPHA_DATAMAP],
+		...opts
+	});
+	await importArc(t.db, {
+		arcId: ARC_IDS.beta,
+		path: REPOS.beta,
+		spec: betaSpec,
+		datamaps: [BETA_DATAMAP],
+		...opts
+	});
 	await importArc(t.db, { arcId: ARC_IDS.gamma, path: REPOS.gamma, spec: gammaSpec, ...opts });
 }

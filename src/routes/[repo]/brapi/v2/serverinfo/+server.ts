@@ -30,6 +30,25 @@ const CALLS: BrapiService[] = [
 		methods: ['GET'],
 		versions: ['2.1'],
 		contentTypes: ['application/json']
+	},
+	{
+		service: 'observations',
+		methods: ['GET'],
+		versions: ['2.1'],
+		contentTypes: ['application/json']
+	},
+	{
+		service: 'observations/{observationDbId}',
+		methods: ['GET'],
+		versions: ['2.1'],
+		contentTypes: ['application/json']
+	},
+	{ service: 'variables', methods: ['GET'], versions: ['2.1'], contentTypes: ['application/json'] },
+	{
+		service: 'variables/{observationVariableDbId}',
+		methods: ['GET'],
+		versions: ['2.1'],
+		contentTypes: ['application/json']
 	}
 ];
 

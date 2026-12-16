@@ -1,5 +1,18 @@
-import { pgTable, pgEnum, integer, text, jsonb, timestamp, unique } from 'drizzle-orm/pg-core';
+import {
+	pgTable,
+	pgEnum,
+	integer,
+	text,
+	jsonb,
+	timestamp,
+	unique,
+	primaryKey,
+	customType
+} from 'drizzle-orm/pg-core';
 import { user } from '../auth/schema';
+import type { ImportReport } from '$lib/types/etl';
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 export const etlStepStatus = pgEnum('etl_step_status', ['pending', 'success', 'failed']);
 
@@ -29,6 +42,9 @@ export const roCrateStaging = pgTable(
 		loadedBy: text('loaded_by').references(() => user.id),
 		loadError: text('load_error'),
 
+		// What Transform did with the ARC's data files: rows it could not place, curation problems.
+		importReport: jsonb('import_report').$type<ImportReport>(),
+
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')
 			.defaultNow()
@@ -36,4 +52,26 @@ export const roCrateStaging = pgTable(
 			.notNull()
 	},
 	(table) => [unique().on(table.path)]
+);
+
+/**
+ * The data files an ARC's datamap describes (the tables the observations are read from), as Extract
+ * downloaded them from the ARC's repository. Replaced as a whole on every Extract. A file that could
+ * not be downloaded keeps a row with `error` set and no content, so Transform can report it.
+ */
+export const roCrateDataFile = pgTable(
+	'ro_crate_data_file',
+	{
+		arcId: integer('arc_id')
+			.notNull()
+			.references(() => roCrateStaging.arcId, { onDelete: 'cascade' }),
+		// Path inside the repository, exactly as the RO-Crate names the file.
+		path: text('path').notNull(),
+		content: bytea('content'),
+		// SHA-256 of `content`, compared with the checksum the RO-Crate states for the file.
+		sha256: text('sha256'),
+		error: text('error'),
+		fetchedAt: timestamp('fetched_at').defaultNow().notNull()
+	},
+	(table) => [primaryKey({ columns: [table.arcId, table.path] })]
 );

@@ -86,6 +86,92 @@ export interface BrapiObservationUnit {
 	additionalInfo: AdditionalInfo;
 }
 
+/** BrAPI wire-format Trait, Method and Scale, as nested in an ObservationVariable. */
+export interface BrapiTrait {
+	traitDbId: string;
+	traitName: string;
+	traitPUI?: string | null;
+	traitDescription?: string | null;
+	traitClass?: string | null;
+	attribute?: string | null;
+	attributePUI?: string | null;
+	entity?: string | null;
+	entityPUI?: string | null;
+	mainAbbreviation?: string | null;
+	alternativeAbbreviations?: string[] | null;
+	status?: string | null;
+	synonyms?: string[] | null;
+	externalReferences: ExternalReference[];
+	additionalInfo: AdditionalInfo;
+}
+
+export interface BrapiMethod {
+	methodDbId: string;
+	methodName: string;
+	methodPUI?: string | null;
+	methodClass?: string | null;
+	description?: string | null;
+	formula?: string | null;
+	bibliographicalReference?: string | null;
+	externalReferences: ExternalReference[];
+	additionalInfo: AdditionalInfo;
+}
+
+export interface BrapiScale {
+	scaleDbId: string;
+	scaleName: string;
+	scalePUI?: string | null;
+	dataType?: string | null;
+	decimalPlaces?: number | null;
+	units?: string | null;
+	validValues?: ScaleValidValues | null;
+	externalReferences: ExternalReference[];
+	additionalInfo: AdditionalInfo;
+}
+
+/** BrAPI wire-format ObservationVariable, as returned by GET /variables. */
+export interface BrapiObservationVariable {
+	observationVariableDbId: string;
+	observationVariableName: string;
+	observationVariablePUI?: string | null;
+	commonCropName?: string | null;
+	contextOfUse?: string[] | null;
+	defaultValue?: string | null;
+	documentationURL?: string | null;
+	growthStage?: string | null;
+	institution?: string | null;
+	language?: string | null;
+	scientist?: string | null;
+	status?: string | null;
+	submissionTimestamp?: string | null;
+	synonyms?: string[] | null;
+	trait: BrapiTrait;
+	method: BrapiMethod;
+	scale: BrapiScale;
+	externalReferences: ExternalReference[];
+	additionalInfo: AdditionalInfo;
+}
+
+/** BrAPI wire-format Observation, as returned by GET /observations. */
+export interface BrapiObservation {
+	observationDbId: string;
+	observationTimeStamp?: string | null;
+	observationUnitDbId?: string | null;
+	observationUnitName?: string | null;
+	observationVariableDbId?: string | null;
+	observationVariableName?: string | null;
+	germplasmDbId?: string | null;
+	germplasmName?: string | null;
+	studyDbId?: string | null;
+	collector?: string | null;
+	uploadedBy?: string | null;
+	value?: string | null;
+	geoCoordinates?: GeoJSON | null;
+	season?: { seasonDbId: string; seasonName?: string | null; year?: number | null } | null;
+	externalReferences: ExternalReference[];
+	additionalInfo: AdditionalInfo;
+}
+
 export interface EventDateRange {
 	discreteDates?: string[];
 	startDate?: string;

@@ -31,7 +31,8 @@ vi.mock(
 
 const modules = import.meta.glob<{ GET: BrapiHandler }>('./**/+server.ts', { eager: true });
 const HANDLERS = Object.entries(modules).map(([file, m]) => [file, m.GET] as const);
-const PARAMS = { germplasmDbId: '00000000-0000-4000-8000-000000000000' };
+const NO_ID = '00000000-0000-4000-8000-000000000000';
+const PARAMS = { germplasmDbId: NO_ID, observationDbId: NO_ID, observationVariableDbId: NO_ID };
 
 describe('every BrAPI handler is found', () => {
 	it('lists the handlers from the file system (a new endpoint is picked up automatically)', () => {
@@ -147,7 +148,8 @@ describe.skipIf(!hasTestDb)('BrAPI per-ARC access (stubbed PLANTdataHUB, real Po
 	});
 
 	describe('a caller who can read the ARC', () => {
-		const serving = HANDLERS.filter(([file]) => !file.includes('mcpd'));
+		// Handlers that read one item by a path id answer 404 for the placeholder id: covered above.
+		const serving = HANDLERS.filter(([file]) => !file.includes('/['));
 		it.each(serving)(
 			'%s answers 200 to a session and to a token of the same user',
 			async (_f, handler) => {
