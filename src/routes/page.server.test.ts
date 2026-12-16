@@ -102,7 +102,7 @@ describe.skipIf(!hasTestDb)('dashboard access (S2.2)', () => {
 	it('lets any signed-in user save a layout as a version 1 document, but never stores the user widget for a non-admin', async () => {
 		const items = [
 			{ id: 'a', x: 0, y: 0, w: 4, h: 3, type: 'ServerStats' },
-			{ id: 'b', x: 4, y: 0, w: 4, h: 3, type: 'UserStats' }
+			{ id: 'b', x: 4, y: 0, w: 6, h: 3, type: 'UserStats' }
 		];
 		expect((await saveLayout(anonymousLocals())).status).toBe(401);
 
@@ -123,8 +123,8 @@ describe.skipIf(!hasTestDb)('dashboard access (S2.2)', () => {
 		const layout = {
 			version: 1,
 			items: [
-				{ id: 'a', x: 0, y: 0, w: 4, h: 3, type: 'UserStats' },
-				{ id: 'b', x: 4, y: 0, w: 4, h: 3, type: 'ServerStats' }
+				{ id: 'a', x: 0, y: 0, w: 6, h: 3, type: 'UserStats' },
+				{ id: 'b', x: 6, y: 0, w: 4, h: 3, type: 'ServerStats' }
 			]
 		};
 		await t.db.insert(userDashboards).values({ userId: t.userId, layout });

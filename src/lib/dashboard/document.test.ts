@@ -130,7 +130,7 @@ describe('parseDashboard: dropped tiles', () => {
 	});
 
 	it('an admin-only widget, for a non-admin only, and the stored value is not touched', () => {
-		const stored = doc([tile('u', 'UserStats', 0, 0, 4, 3)]);
+		const stored = doc([tile('u', 'UserStats', 0, 0, 6, 3)]);
 		const copy = structuredClone(stored);
 		expect(parseDashboard(stored, user)).toEqual({
 			items: [],
@@ -168,7 +168,7 @@ describe('parseDashboard: repair', () => {
 		[
 			'below the minimum',
 			tile('a', 'RequestChart', 0, 0, 1, 1),
-			tile('a', 'RequestChart', 0, 0, 4, 2)
+			tile('a', 'RequestChart', 0, 0, 4, 3)
 		],
 		[
 			'wider than the grid',
@@ -271,7 +271,7 @@ describe('serialiseDashboard', () => {
 			'below the minimum height',
 			[tile('c', 'RequestChart', 0, 0, 4, 1)],
 			'layout[0].h',
-			/from 2 to 12/
+			/from 3 to 12/
 		],
 		['past the right edge', [tile('s', 'ServerStats', 9, 0, 4, 3)], 'layout[0].x', /from 0 to 8/],
 		['a fraction', [tile('s', 'ServerStats', 0, 0.5, 4, 3)], 'layout[0].y', /whole number/],
@@ -297,7 +297,7 @@ describe('serialiseDashboard', () => {
 	});
 
 	it('refuses an admin-only widget from a non-admin and stores it for an admin', () => {
-		const layout = [tile('u', 'UserStats', 0, 0, 4, 3)];
+		const layout = [tile('u', 'UserStats', 0, 0, 6, 3)];
 		expect(serialiseDashboard(layout, user)).toEqual({
 			ok: false,
 			field: 'layout[0].type',
@@ -316,7 +316,7 @@ describe('parse(serialise(x)) equals x', () => {
 			'a layout with gaps',
 			[
 				tile('a', 'ServerStats', 8, 5, 4, 3) as DashboardLayoutItem,
-				tile('b', 'ActiveServers', 0, 0, 4, 2) as DashboardLayoutItem
+				tile('b', 'ActiveServers', 0, 0, 7, 2) as DashboardLayoutItem
 			],
 			false
 		]

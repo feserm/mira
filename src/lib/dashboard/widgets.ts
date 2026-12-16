@@ -47,8 +47,9 @@ export const widgets: readonly WidgetDefinition[] = [
 		label: 'Request chart',
 		w: 8,
 		h: 3,
+		// at 2 rows the plot and the date axis do not fit (checked in the built app, ADR 0006)
 		minW: 4,
-		minH: 2,
+		minH: 3,
 		default: { x: 0, y: 0 }
 	},
 	{
@@ -65,7 +66,7 @@ export const widgets: readonly WidgetDefinition[] = [
 		label: 'Response times',
 		w: 6,
 		h: 3,
-		minW: 3,
+		minW: 4,
 		minH: 2,
 		default: { x: 0, y: 3 }
 	},
@@ -78,14 +79,16 @@ export const widgets: readonly WidgetDefinition[] = [
 		minH: 2,
 		default: { x: 6, y: 3 }
 	},
-	{ type: 'ActiveServers', label: 'Active servers', w: 4, h: 3, minW: 4, minH: 2 },
+	// the two tables: the narrowest that still shows every column at 768 px, the narrowest width with the
+	// grid (measured in the built app, ADR 0006)
+	{ type: 'ActiveServers', label: 'Active servers', w: 7, h: 3, minW: 7, minH: 2 },
 	// last in the default, so that without it the layout has no hole
 	{
 		type: 'UserStats',
 		label: 'User stats',
-		w: 4,
+		w: 6,
 		h: 3,
-		minW: 3,
+		minW: 6,
 		minH: 2,
 		adminOnly: true,
 		default: { x: 0, y: 6 }

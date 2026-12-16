@@ -153,7 +153,7 @@ describe('pointer', () => {
 		await mount();
 		const cell = pitch();
 		dragBy(corner('chart'), -7 * cell.x, -2 * cell.y);
-		expect(at(lastLayout()).chart).toEqual([0, 0, 4, 2]); // RequestChart: at least 4 × 2
+		expect(at(lastLayout()).chart).toEqual([0, 0, 4, 3]); // RequestChart: at least 4 × 3
 	});
 
 	it('a resize stops at the right edge of the grid', async () => {

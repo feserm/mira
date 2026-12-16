@@ -206,7 +206,7 @@ describe('resizeTo', () => {
 
 	it("uses the widget's own minimum", () => {
 		const out = resizeTo([tile('chart', 0, 0, 8, 3, 'RequestChart')], 'chart', 1, 1);
-		expect(at(out)).toEqual({ chart: [0, 0, 4, 2] });
+		expect(at(out)).toEqual({ chart: [0, 0, 4, 3] });
 	});
 
 	it('a full-width resize moves the tile left only as far as it must', () => {
