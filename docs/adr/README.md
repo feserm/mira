@@ -6,3 +6,4 @@ One file per decision, numbered `NNNN-short-title.md`: context, decision, altern
 - [0002: Per-ARC access control on PLANTdataHUB](0002-arc-access-control.md)
 - [0003: Observability and request log retention](0003-observability.md)
 - [0004: Network and edge hardening](0004-edge-hardening.md)
+- [0006: The dashboard grid on MIRA's own code](0006-dashboard-grid.md)
