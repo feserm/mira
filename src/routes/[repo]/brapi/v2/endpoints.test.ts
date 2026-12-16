@@ -16,6 +16,8 @@ import {
 import { GET as germplasmGET } from './germplasm/+server';
 import { GET as locationsGET } from './locations/+server';
 import { GET as observationUnitsGET } from './observationunits/+server';
+import { GET as observationsGET } from './observations/+server';
+import { GET as variablesGET } from './variables/+server';
 import { GET as serverinfoGET } from './serverinfo/+server';
 import { GET as studiesGET } from './studies/+server';
 import { GET as trialsGET } from './trials/+server';
@@ -158,9 +160,15 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 				],
 				seasons: [],
 				dataLinks: [],
-				environmentParameters: [],
-				observationVariableDbIds: []
+				environmentParameters: []
 			});
+			// the variables the study measured (the alpha datamap: plant height and tassel)
+			const variables = await data(variablesGET, { studyDbId: greenhouse.studyDbId });
+			expect([...greenhouse.observationVariableDbIds].sort()).toEqual(
+				variables.map((v: { observationVariableDbId: string }) => v.observationVariableDbId).sort()
+			);
+			expect(variables).toHaveLength(2);
+			expect(studies[0].observationVariableDbIds).toEqual([]);
 			expect(typeof greenhouse.studyDbId).toBe('string');
 			expect(greenhouse.trialDbId).toEqual(studies[0].trialDbId);
 			expect(greenhouse.contacts.map((c: { name: string }) => c.name).sort()).toEqual([
@@ -280,6 +288,123 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			expect(forSeedB.map((u: { observationUnitName: string }) => u.observationUnitName)).toEqual([
 				'Plot-2'
 			]);
+		});
+	});
+
+	describe('GET /variables', () => {
+		it('returns each variable with its trait, method and scale', async () => {
+			const variables = await data(variablesGET);
+			const byName = Object.fromEntries(
+				variables.map((v: { observationVariableName: string }) => [v.observationVariableName, v])
+			);
+			expect(Object.keys(byName).sort()).toEqual(['Plant_Height', 'Tassel']);
+			expect(byName.Plant_Height).toMatchObject({
+				observationVariablePUI: null,
+				synonyms: ['plant height'],
+				trait: { traitName: 'plant height', traitPUI: 'https://bioregistry.io/TO:0000207' },
+				method: { methodName: 'Not described' },
+				scale: { scaleName: 'centimeter', dataType: 'Numerical', units: 'centimeter' },
+				externalReferences: [],
+				additionalInfo: {}
+			});
+			expect(byName.Tassel.scale).toMatchObject({
+				dataType: 'Nominal',
+				validValues: { categories: [{ value: 'tassel', label: 'tassel' }] }
+			});
+			for (const v of variables) {
+				expect(typeof v.trait.traitDbId).toBe('string');
+				expect(typeof v.method.methodDbId).toBe('string');
+				expect(typeof v.scale.scaleDbId).toBe('string');
+			}
+		});
+
+		it('filters by name, trait, scale and study', async () => {
+			expect(await data(variablesGET, { observationVariableName: 'Tassel' })).toHaveLength(1);
+			expect(
+				await data(variablesGET, { traitPUI: 'https://bioregistry.io/TO:0000207' })
+			).toHaveLength(1);
+			expect(await data(variablesGET, { scaleName: 'centimeter' })).toHaveLength(1);
+			expect(await data(variablesGET, { traitName: 'no such trait' })).toHaveLength(0);
+			const [fieldRun] = await data(studiesGET, { studyName: 'Field run' });
+			expect(await data(variablesGET, { studyDbId: fieldRun.studyDbId })).toEqual([]);
+		});
+
+		it('gives each ARC its own variable, even for the same datamap column', async () => {
+			const [alpha] = await data(variablesGET, { observationVariableName: 'Plant_Height' });
+			const [beta] = await data(
+				variablesGET,
+				{ observationVariableName: 'Plant_Height' },
+				REPOS.beta
+			);
+			expect(beta.observationVariableDbId).not.toBe(alpha.observationVariableDbId);
+			expect(beta.trait.traitDbId).not.toBe(alpha.trait.traitDbId);
+		});
+	});
+
+	describe('GET /observations', () => {
+		type Obs = Record<string, string | null> & { additionalInfo: Record<string, unknown> };
+
+		it('returns the values with their unit, variable, germplasm and study', async () => {
+			const observations: Obs[] = await data(observationsGET);
+			expect(
+				observations
+					.map((o) => [
+						o.observationUnitName,
+						o.observationVariableName,
+						o.observationTimeStamp,
+						o.value
+					])
+					.sort()
+			).toEqual([
+				['Plot-1', 'Plant_Height', '2024-03-10T00:00:00.000Z', '10'],
+				['Plot-1', 'Plant_Height', '2024-04-10T00:00:00.000Z', '30'],
+				['Plot-2', 'Plant_Height', '2024-03-10T00:00:00.000Z', '12.5'],
+				['Plot-2', 'Plant_Height', '2024-04-10T00:00:00.000Z', '41'],
+				['Plot-2', 'Tassel', '2024-04-10T00:00:00.000Z', 'tassel']
+			]);
+			const [units, [greenhouse]] = [
+				await data(observationUnitsGET),
+				await data(studiesGET, { studyName: 'Greenhouse run' })
+			];
+			const plot2 = units.find(
+				(u: { observationUnitName: string }) => u.observationUnitName === 'Plot-2'
+			);
+			const tassel = observations.find((o) => o.observationVariableName === 'Tassel')!;
+			expect(tassel).toMatchObject({
+				observationUnitDbId: plot2.observationUnitDbId,
+				germplasmDbId: plot2.germplasmDbId,
+				germplasmName: 'Seed-B',
+				studyDbId: greenhouse.studyDbId,
+				season: null,
+				externalReferences: [],
+				additionalInfo: { sourceFile: 'assays/pheno/dataset/alpha.tsv', sourceRow: 5 }
+			});
+		});
+
+		it('filters by unit, variable, germplasm, study, level and time range', async () => {
+			const all: Obs[] = await data(observationsGET);
+			const tassel = all.find((o) => o.observationVariableName === 'Tassel')!;
+			const count = async (query: Record<string, string>) =>
+				(await data(observationsGET, query)).length;
+
+			expect(await count({ observationUnitDbId: tassel.observationUnitDbId! })).toBe(3);
+			expect(await count({ observationVariableDbId: tassel.observationVariableDbId! })).toBe(1);
+			expect(await count({ germplasmDbId: tassel.germplasmDbId! })).toBe(3);
+			expect(await count({ studyDbId: tassel.studyDbId! })).toBe(5);
+			expect(await count({ observationUnitLevelName: 'plot' })).toBe(5);
+			expect(await count({ observationUnitLevelName: 'plant' })).toBe(0);
+			expect(await count({ observationTimeStampRangeStart: '2024-04-01T00:00:00Z' })).toBe(3);
+			expect(
+				await count({
+					observationTimeStampRangeStart: '2024-03-01T00:00:00Z',
+					observationTimeStampRangeEnd: '2024-03-31T23:59:59Z'
+				})
+			).toBe(2);
+		});
+
+		it('answers 400 for a timestamp that is not one', async () => {
+			const res = await get(observationsGET, { observationTimeStampRangeStart: 'last spring' });
+			expect(res.status).toBe(400);
 		});
 	});
 
