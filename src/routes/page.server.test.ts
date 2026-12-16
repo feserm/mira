@@ -200,9 +200,7 @@ describe.skipIf(!hasTestDb)('dashboard shows only ARCs the viewer can read (S2.4
 	beforeAll(async () => {
 		t = await createDmlTestDb();
 		useTestDb(t.db);
-		stubGitlab({ unknownProjects: 'public' }); // the seed runs Transform, which asks NCBI
 		await seedBrapiFixture(t);
-		vi.unstubAllGlobals();
 		await seedOidcLogin(t.db, 'alice', { accessToken: 'tok-alice' });
 		await seedOidcLogin(t.db, 'bob', { accessToken: 'tok-bob' });
 		await seedUser(t.db, 'nologin');

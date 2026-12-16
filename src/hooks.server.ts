@@ -21,7 +21,8 @@ const PROBE_PATHS = new Set(['/healthz', '/readyz', '/metrics', CSP_REPORT_PATH]
 const addSecurityHeaders = securityHeaders({
 	cspMode: config.security.cspMode,
 	hstsMaxAgeSeconds: config.security.hstsMaxAgeSeconds,
-	https: config.origin.startsWith('https:')
+	https: config.origin.startsWith('https:'),
+	connectOrigin: config.matomo && new URL(config.matomo.url).origin
 });
 
 // adapter-node traps SIGTERM/SIGINT itself, stops accepting connections, waits for in-flight

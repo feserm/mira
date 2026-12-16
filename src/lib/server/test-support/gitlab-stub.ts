@@ -111,7 +111,7 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 				scope: 'openid profile email read_api'
 			});
 		}
-		// anything else (NCBI, ...) is unreachable, as in the other suites
+		// anything else is unreachable, as in the other suites
 		return new Response('unavailable', { status: 500 });
 	});
 

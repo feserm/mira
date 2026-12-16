@@ -51,9 +51,7 @@ describe.skipIf(!hasTestDb)('BrAPI per-ARC access (stubbed PLANTdataHUB, real Po
 	beforeAll(async () => {
 		t = await createDmlTestDb();
 		useTestDb(t.db);
-		stubGitlab({ unknownProjects: 'public' }); // the seed runs Transform, which asks NCBI
 		await seedBrapiFixture(t);
-		vi.unstubAllGlobals();
 		for (const [id, tok] of [
 			['alice', 'tok-alice'],
 			['bob', 'tok-bob']

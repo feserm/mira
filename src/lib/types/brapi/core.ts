@@ -180,8 +180,9 @@ export interface BrapiLocation {
 export interface BrapiGermplasm {
 	germplasmDbId: string;
 	germplasmName: string;
-	germplasmPUI: string;
-	commonCropName: string;
+	/** Null when the ARC states none (docs/adr/0005-faithful-arc-view.md). */
+	germplasmPUI: string | null;
+	commonCropName: string | null;
 	accessionNumber?: string | null;
 	acquisitionDate?: string | null;
 	biologicalStatusOfAccessionCode?: string | null;
