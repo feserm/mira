@@ -316,16 +316,17 @@ describe('transformRoCrate', () => {
 			}
 		});
 
+		// Observations come from the datamap's data files (observations.test.ts); this ARC has none.
+		it('produces no observations or variables without a datamap', async () => {
+			const r = await transform();
+			expect([r.observations, r.observationVariables, r.report.dataFiles]).toEqual([[], [], []]);
+		});
+
 		// Known gap (docs/testing.md section 6): these are not mapped yet. This pins the current
 		// behaviour so that implementing one of them has to update this test deliberately.
-		it('does not yet produce observations, variables, images or events', async () => {
+		it('does not yet produce images or events', async () => {
 			const r = await transform();
-			expect([r.observations, r.observationVariables, r.images, r.events]).toEqual([
-				[],
-				[],
-				[],
-				[]
-			]);
+			expect([r.images, r.events]).toEqual([[], []]);
 		});
 	});
 

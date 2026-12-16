@@ -25,6 +25,20 @@ const FIXTURE = new URL('../test-support/fixtures/phenosphere-ro-crate.json', im
 const raw = readFileSync(FIXTURE, 'utf8');
 const crate = () => JSON.parse(raw) as Record<string, unknown>;
 
+// The phenotyping2016 assay's data file, byte for byte as published with the paper (its SHA-256 is
+// the one the RO-Crate states). The other six assays' files are not in the repository, so they are
+// reported as not downloaded.
+const DATA_2016 = 'assays/phenotyping2016/dataset/41467_2023_41332_MOESM7_ESM.txt';
+const dataFiles = () => [
+	{
+		path: DATA_2016,
+		content: readFileSync(
+			new URL('../test-support/fixtures/phenosphere-phenotyping2016.txt', import.meta.url)
+		),
+		error: null
+	}
+];
+
 vi.mock('$lib/server/db', async () => (await import('$lib/server/test-support/db-mock')).dbModule);
 
 const ARC_ID = 11;
@@ -45,7 +59,7 @@ describe('golden fixture: a real RO-Crate', () => {
 		// Parsing the crate takes seconds, so the tests below share one run.
 		let r: Awaited<ReturnType<typeof transformRoCrate>>;
 		beforeAll(async () => {
-			r = await transformRoCrate(crate(), ARC_ID);
+			r = await transformRoCrate(crate(), ARC_ID, dataFiles());
 		}, 60_000);
 
 		it('maps the investigation to one trial', async () => {
@@ -94,6 +108,61 @@ describe('golden fixture: a real RO-Crate', () => {
 			expect(new Set(r.observationUnits.map((u) => u.sourceId)).size).toBe(1035);
 		});
 
+		it('reads the four variables of the datamap, named as in the data file', async () => {
+			const variables = r.observationVariables.map((v) => [
+				v.observationVariableName,
+				r.traits.find((t) => t.sourceId === v.traitSourceId)?.traitPui,
+				r.scales.find((s) => s.sourceId === v.scaleSourceId)?.dataType
+			]);
+			expect(variables).toEqual([
+				['Plant_Height', 'https://bioregistry.io/TO:0000207', 'Numerical'],
+				['Tassel', undefined, 'Nominal'],
+				['V_Stage', undefined, 'Numerical'],
+				// The term only the two phenosphere datamaps give is used, and reported.
+				['Growth.Stage', 'https://bioregistry.io/TO:0000241', 'Numerical']
+			]);
+			expect(r.report.warnings).toEqual([
+				'"leaf number" has the term TO:0000241 in 2 of 7 datamap columns; the others have none. Imported as one variable with that term.'
+			]);
+		});
+
+		it('places every row of the 2016 file on its sample, though the file leaves out the year', async () => {
+			const report = r.report.dataFiles.find((f) => f.path === DATA_2016)!;
+			expect(report).toMatchObject({
+				rows: 3410,
+				matchedBy: { rowSelector: 0, sampleName: 0, sampleNameWithoutToken: 3410 },
+				droppedToken: '2016',
+				skippedRows: [],
+				// 3410 plant heights + 1442 tassels + 3404 + 3404 leaf stages; NA is no observation
+				observations: 11660,
+				warnings: ['110 values skipped, Tassel: not one of the scale categories (e.g. "0")']
+			});
+			expect(r.report.dataFiles.filter((f) => f.error)).toHaveLength(6);
+			expect(new Set(r.observations.map((o) => o.observationUnitSourceId)).size).toBe(110);
+			expect(r.studyObservationVariables.map((l) => l.studySourceId)).toEqual(
+				Array(4).fill('field2016')
+			);
+		});
+
+		it('keeps the values as published (hand-checked rows)', async () => {
+			const value = (sample: string, date: string, name: string) =>
+				r.observations.find(
+					(o) =>
+						o.observationUnitSourceId === sample &&
+						o.observationTimestamp?.toISOString().startsWith(date) &&
+						o.observationVariableSourceId ===
+							r.observationVariables.find((v) => v.observationVariableName === name)?.sourceId
+				)?.value;
+			// last row: 13.09.16  ZEA 3660  5  1  171  Tassel  20  20  ZEA 3660-1-5
+			expect(value('ZEA 3660-2016-1-5', '2016-09-13', 'Plant_Height')).toBe('171');
+			expect(value('ZEA 3660-2016-1-5', '2016-09-13', 'Tassel')).toBe('tassel');
+			expect(value('ZEA 3660-2016-1-5', '2016-09-13', 'V_Stage')).toBe('20');
+			// 17.05.16  S052  4  1  11,5  NA  3  5,5  S052-1-4
+			expect(value('S052-2016-1-4', '2016-05-17', 'Plant_Height')).toBe('11.5');
+			expect(value('S052-2016-1-4', '2016-05-17', 'Growth.Stage')).toBe('5.5');
+			expect(value('S052-2016-1-4', '2016-05-17', 'Tassel')).toBeUndefined();
+		});
+
 		it(
 			'is deterministic: transforming twice gives the same entities',
 			{ timeout: 60_000 },
@@ -104,10 +173,12 @@ describe('golden fixture: a real RO-Crate', () => {
 						studies: r.studies,
 						contacts: r.contacts,
 						germplasm: r.germplasm,
-						units: r.observationUnits
+						units: r.observationUnits,
+						variables: r.observationVariables,
+						observations: r.observations
 					});
-				expect(strip(await transformRoCrate(crate(), ARC_ID))).toBe(
-					strip(await transformRoCrate(crate(), ARC_ID))
+				expect(strip(await transformRoCrate(crate(), ARC_ID, dataFiles()))).toBe(
+					strip(await transformRoCrate(crate(), ARC_ID, dataFiles()))
 				);
 			}
 		);
@@ -127,11 +198,14 @@ describe('golden fixture: a real RO-Crate', () => {
 			await resetData(t.db);
 		});
 
-		const importIt = async (mutate?: (c: Record<string, unknown>) => void) => {
+		const importIt = async (
+			mutate?: (c: Record<string, unknown>) => void,
+			files: ReturnType<typeof dataFiles> = dataFiles()
+		) => {
 			await stageArc(t.db, ARC_ID, 'group/phenosphere', t.userId);
 			const c = crate();
 			mutate?.(c);
-			await loadEntities(await transformRoCrate(c, ARC_ID), ARC_ID);
+			await loadEntities(await transformRoCrate(c, ARC_ID, files), ARC_ID);
 		};
 
 		it('writes the whole ARC', async () => {
@@ -145,7 +219,13 @@ describe('golden fixture: a real RO-Crate', () => {
 				study_contact: c.study_contact,
 				location: c.location,
 				germplasm: c.germplasm,
-				observation_unit: c.observation_unit
+				observation_unit: c.observation_unit,
+				observation_variable: c.observation_variable,
+				trait: c.trait,
+				method: c.method,
+				scale: c.scale,
+				study_observation_variable: c.study_observation_variable,
+				observation: c.observation
 			}).toEqual({
 				trial: 1,
 				study: 7,
@@ -154,7 +234,13 @@ describe('golden fixture: a real RO-Crate', () => {
 				study_contact: 14,
 				location: 3, // seven study locations, three distinct sites
 				germplasm: 11,
-				observation_unit: 1035
+				observation_unit: 1035,
+				observation_variable: 4,
+				trait: 4,
+				method: 1,
+				scale: 4,
+				study_observation_variable: 4,
+				observation: 11660
 			});
 		});
 
@@ -165,6 +251,16 @@ describe('golden fixture: a real RO-Crate', () => {
 			await importIt();
 			expect(await tableCounts(t.db)).toEqual(counts);
 			expect(await rowIds(t.db, ENTITY_TABLES)).toEqual(ids);
+		});
+
+		it('prunes the observations and variables of a data file that is gone', async () => {
+			await importIt();
+			await importIt(undefined, []);
+			const c = await tableCounts(t.db);
+			expect([c.observation, c.observation_variable, c.trait, c.scale, c.method]).toEqual([
+				0, 0, 0, 0, 0
+			]);
+			expect([c.study_observation_variable, c.observation_unit]).toEqual([0, 1035]);
 		});
 
 		it('prunes a study, and its observation units, that was removed from the ARC', async () => {

@@ -11,6 +11,11 @@ import {
 	germplasm,
 	observationUnit,
 	observation,
+	observationVariable,
+	studyObservationVariable,
+	trait,
+	method,
+	scale,
 	image,
 	event
 } from '$lib/server/db/schema';
@@ -33,6 +38,9 @@ function conflictUpdateSet(table: PgTable) {
 	);
 }
 
+// Postgres takes at most 65535 bind parameters per statement; an ARC's observations need far more.
+const MAX_PARAMETERS = 60_000;
+
 // Drizzle's column typings don't generalize across heterogeneous PgTables well enough
 // for a fully type-checked generic upsert; call sites already pass well-typed NewX[]
 // arrays, which is where the type safety that matters actually lives.
@@ -44,16 +52,26 @@ async function upsertArcScoped(
 	rows: Record<string, unknown>[]
 ): Promise<{ id: string; sourceId: string | null }[]> {
 	if (rows.length === 0) return [];
-	return tx
-		.insert(table)
-		.values(rows as never[])
-		.onConflictDoUpdate({
-			target: [table.arcId, table.sourceId],
-			set: conflictUpdateSet(table) as never
-		})
-		.returning({ id: table.id as never, sourceId: table.sourceId as never }) as Promise<
-		{ id: string; sourceId: string | null }[]
-	>;
+	// Drizzle binds every column of the table for every row (unset ones as DEFAULT).
+	const perRow = Object.keys(getTableColumns(table)).length;
+	const batchSize = Math.max(1, Math.floor(MAX_PARAMETERS / perRow));
+	const upserted: { id: string; sourceId: string | null }[] = [];
+	for (let start = 0; start < rows.length; start += batchSize) {
+		upserted.push(
+			...((await tx
+				.insert(table)
+				.values(rows.slice(start, start + batchSize) as never[])
+				.onConflictDoUpdate({
+					target: [table.arcId, table.sourceId],
+					set: conflictUpdateSet(table) as never
+				})
+				.returning({ id: table.id as never, sourceId: table.sourceId as never })) as {
+				id: string;
+				sourceId: string | null;
+			}[])
+		);
+	}
+	return upserted;
 }
 
 /**
@@ -68,9 +86,16 @@ async function pruneArcScoped(
 	keep: (string | null | undefined)[]
 ): Promise<void> {
 	const ids = keep.filter((id): id is string => !!id);
+	// One array parameter rather than one parameter per id: the keep list of observations is longer
+	// than a statement may have parameters.
 	await tx
 		.delete(table)
-		.where(and(eq(table.arcId, arcId), ids.length ? notInArray(table.sourceId, ids) : undefined));
+		.where(
+			and(
+				eq(table.arcId, arcId),
+				ids.length ? sql`not (${table.sourceId} = any(${sql.param(ids)}::text[]))` : undefined
+			)
+		);
 }
 
 /**
@@ -280,22 +305,71 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 			const locationId = locationIdByStudySourceId.get(studySourceId);
 			if (locationId) locationIdByObservationUnitRow.set(unitRow, locationId);
 		}
+		const unitRows = result.observationUnits.map((row) => ({
+			...row,
+			studyId: studyIdByObservationUnitRow.get(row) ?? null,
+			germplasmId: germplasmIdByObservationUnitRow.get(row) ?? null,
+			// Every observation unit belongs to the ARC's single trial (exactly one trial per
+			// ARC by construction, same invariant the contacts/studies attachment above relies
+			// on), so trialId is just the trial upserted at the top of this transaction --
+			// unlike studyId/germplasmId, no per-row link array is needed to resolve it.
+			trialId: trialId ?? null,
+			locationId: locationIdByObservationUnitRow.get(row) ?? null
+		}));
+		const unitIds = new Map(
+			(await upsertArcScoped(tx, observationUnit, unitRows)).map((u) => [u.sourceId, u.id])
+		);
+		const unitBySourceId = new Map(unitRows.map((row) => [row.sourceId, row]));
+
+		// Trait, method and scale first: a variable needs all three ids (see observations.ts).
+		const idsBySourceId = async (table: ArcScopedTable, rows: Record<string, unknown>[]) =>
+			new Map((await upsertArcScoped(tx, table, rows)).map((r) => [r.sourceId, r.id]));
+		const traitIds = await idsBySourceId(trait, result.traits);
+		const methodIds = await idsBySourceId(method, result.methods);
+		const scaleIds = await idsBySourceId(scale, result.scales);
+		const variableIds = await idsBySourceId(
+			observationVariable,
+			result.observationVariables.map(
+				({ traitSourceId, methodSourceId, scaleSourceId, ...variable }) => ({
+					...variable,
+					traitId: traitIds.get(traitSourceId),
+					methodId: methodIds.get(methodSourceId),
+					scaleId: scaleIds.get(scaleSourceId)
+				})
+			)
+		);
+
+		const studyVariableKeys = new Set<string>();
+		for (const link of result.studyObservationVariables) {
+			const studyId = studyIdBySourceId.get(link.studySourceId);
+			const observationVariableId = variableIds.get(link.observationVariableSourceId);
+			if (!studyId || !observationVariableId) continue;
+			studyVariableKeys.add(`${studyId}:${observationVariableId}`);
+			await tx
+				.insert(studyObservationVariable)
+				.values({ studyId, observationVariableId })
+				.onConflictDoNothing({
+					target: [studyObservationVariable.studyId, studyObservationVariable.observationVariableId]
+				});
+		}
+
+		// An observation's study and germplasm are its observation unit's.
 		await upsertArcScoped(
 			tx,
-			observationUnit,
-			result.observationUnits.map((row) => ({
-				...row,
-				studyId: studyIdByObservationUnitRow.get(row) ?? null,
-				germplasmId: germplasmIdByObservationUnitRow.get(row) ?? null,
-				// Every observation unit belongs to the ARC's single trial (exactly one trial per
-				// ARC by construction, same invariant the contacts/studies attachment above relies
-				// on), so trialId is just the trial upserted at the top of this transaction --
-				// unlike studyId/germplasmId, no per-row link array is needed to resolve it.
-				trialId: trialId ?? null,
-				locationId: locationIdByObservationUnitRow.get(row) ?? null
-			}))
+			observation,
+			result.observations.map(
+				({ observationUnitSourceId, observationVariableSourceId, ...row }) => {
+					const unit = unitBySourceId.get(observationUnitSourceId);
+					return {
+						...row,
+						observationUnitId: unitIds.get(observationUnitSourceId) ?? null,
+						observationVariableId: variableIds.get(observationVariableSourceId) ?? null,
+						studyId: unit?.studyId ?? null,
+						germplasmId: unit?.germplasmId ?? null
+					};
+				}
+			)
 		);
-		await upsertArcScoped(tx, observation, result.observations);
 		await upsertArcScoped(tx, image, result.images);
 		await upsertArcScoped(tx, event, result.events);
 
@@ -307,6 +381,24 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 			arcId,
 			result.observations.map((r) => r.sourceId)
 		);
+		await pruneArcScoped(
+			tx,
+			observationVariable,
+			arcId,
+			result.observationVariables.map((r) => r.sourceId)
+		);
+		for (const [table, rows] of [
+			[trait, result.traits],
+			[method, result.methods],
+			[scale, result.scales]
+		] as const) {
+			await pruneArcScoped(
+				tx,
+				table,
+				arcId,
+				rows.map((r) => r.sourceId)
+			);
+		}
 		await pruneArcScoped(
 			tx,
 			image,
@@ -345,6 +437,16 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		}
 		const arcStudyIds = [...studyIdBySourceId.values()];
 		if (arcStudyIds.length) {
+			// Variables a study no longer measures (a deleted variable took its links with it).
+			const variableLinks = await tx
+				.select()
+				.from(studyObservationVariable)
+				.where(inArray(studyObservationVariable.studyId, arcStudyIds));
+			for (const link of variableLinks) {
+				if (studyVariableKeys.has(`${link.studyId}:${link.observationVariableId}`)) continue;
+				await tx.delete(studyObservationVariable).where(eq(studyObservationVariable.id, link.id));
+			}
+
 			const existing = await tx
 				.select()
 				.from(studyContact)

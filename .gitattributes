@@ -1,0 +1,2 @@
+# Golden fixtures are compared by checksum (the RO-Crate states each data file's SHA-256): no line-ending conversion.
+src/lib/server/test-support/fixtures/** -text
