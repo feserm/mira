@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## 0.2.0 (2026-12-16)
 
 ### Breaking
 
@@ -23,6 +23,10 @@
 - Below 768 px the dashboard is a list, one widget per row, with no edit mode.
 - The request chart is drawn with ECharts: crisp axis labels at any tile size, a hover readout per day, light and dark mode, and a table view (the icon next to the total) that lists every day. Days no longer shift by one west of UTC.
 - The default layout is the request chart, server stats, response times and endpoint popularity, plus user stats for admins.
+
+### New
+
+- **Page views with Matomo**, optional: set `MATOMO_URL` and `MATOMO_SITE_ID` together (`.env.example`). One request per page view, with the route pattern (`/arcs/[id]`, never the id) as page and title; no cookies, nothing about the user, no Matomo script. Do Not Track is respected. The Matomo origin is added to the CSP's `connect-src`. Unset, nothing is sent.
 
 ### Removed
 
