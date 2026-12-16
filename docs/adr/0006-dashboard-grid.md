@@ -58,3 +58,34 @@ Sharing a dashboard (export, import, links, an admin-set default) is not part of
   hidden, until then.
 - Below the `md` breakpoint the tiles are a plain list in reading order with no edit mode.
 - Two tabs editing the same dashboard: the last save wins.
+- The browser project of the test suite now has tests (`DashboardGrid.svelte.test.ts`) and runs in CI. `scripts/dashboard-browser-check.mjs`
+  drives the built app under `CSP_MODE=enforce` and is the check to repeat after a change to the grid.
+
+## Where the code differs from the plan
+
+The plan ([dashboard-grid-plan.md](../dashboard-grid-plan.md)) was the spec; where the code had to differ, the code wins and the difference
+is recorded here.
+
+- **Minimum and starting sizes** (checked in the built app at 1280 and 768 px, `scripts/dashboard-browser-check.mjs`): `RequestChart`'s
+  minimum is 4×3, not 4×2: at 2 rows its plot and date axis are cut off. The plan gave no other minimum; the chosen ones are `ServerStats`
+  3×2, `ResponseTimes` 4×2, `EndpointPopularity` 3×2, `ActiveServers` 7×2 and `UserStats` 6×2. The two tables need 7 and 6 of 12
+  columns to show every column at 768 px, so `ActiveServers` starts 7×3 and `UserStats` 6×3 instead of 4×3. Tiles are at most 12 rows tall.
+- **Placement through custom properties.** A tile sets `style:--tile-col` and `style:--tile-row`, read by `md:col-(--tile-col)` and
+  `md:row-(--tile-row)`, instead of setting `style:grid-column` directly. The same markup is then the plain list below `md` with no script,
+  and the grid renders on the server (the old page rendered nothing until hydration). Still the CSSOM, still no `<style>` element.
+  Tiles are in reading order in the DOM at every width, so the tab order follows the screen.
+- **"At their own height" below `md`** is read as the tile's own `h` rows (`h × 112 px` plus the gaps), so charts keep a sensible height.
+- **`place(items, id, rect)`** is exported next to `moveTo` and `resizeTo`: the keyboard path can move and resize in one pick-up, and
+  dropping that as two calls would compact in between. `moveTo` and `resizeTo` are `place` with half of `rect` unchanged.
+- **`resizeTo` keeps the tile's column**: the width stops at the grid's edge, and only a minimum wider than the columns left of the tile
+  moves it left.
+- **`step('down')`** moves the tile in the way up into this tile's row, which pushes this tile under it; moving this tile down instead
+  would let `compactUp` lift it straight back.
+- **More reasons to drop a tile** on read than the plan lists: not an object, a position or size that is not a finite number
+  (`bad-position`; there is no sensible repair), and anything past the 20th tile (`too-many`). A tile's `y` is clamped to 240 rows.
+- **The save request asks for JSON** (`accept: application/json`): SvelteKit answers `fail(422)` to such a request with HTTP 200 and
+  `{ type: 'failure' }`, so the page checks the result's type, not only the status. Without the header, each save would also render the
+  whole page on the server, analytics queries included. "Done" saves at once instead of waiting for the debounce.
+- **The "⋯" menu is a `<details>` dropdown**: closed by Escape, by focus leaving it, and after an entry. Remove moves focus to the grid.
+- **Steps 2 and 3 cannot ship before 4 and 5**, as the plan's "Order" suggests: from step 3 on, the server sends 12-column layouts,
+  which the old 4-column `svelte-grid` page cannot draw.
