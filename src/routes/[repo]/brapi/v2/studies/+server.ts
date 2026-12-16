@@ -105,7 +105,9 @@ export const GET: RequestHandler = async (event) => {
 					db
 						.select({ id: observationUnit.studyId })
 						.from(observationUnit)
-						.where(eq(observationUnit.germplasmId, germplasmDbId))
+						.where(
+							and(eq(observationUnit.arcId, arcId), eq(observationUnit.germplasmId, germplasmDbId))
+						)
 				)
 			: undefined,
 		observationVariableDbId
@@ -123,7 +125,8 @@ export const GET: RequestHandler = async (event) => {
 					db
 						.select({ id: studySeason.studyId })
 						.from(studySeason)
-						.where(eq(studySeason.seasonId, seasonDbId))
+						.innerJoin(season, eq(studySeason.seasonId, season.id))
+						.where(and(eq(season.arcId, arcId), eq(studySeason.seasonId, seasonDbId)))
 				)
 			: undefined
 	);
@@ -137,8 +140,8 @@ export const GET: RequestHandler = async (event) => {
 			})
 			.from(study)
 			.leftJoin(trial, eq(study.trialId, trial.id))
-			.leftJoin(program, eq(trial.programId, program.id))
-			.leftJoin(location, eq(study.locationId, location.id))
+			.leftJoin(program, and(eq(trial.programId, program.id), eq(program.arcId, trial.arcId)))
+			.leftJoin(location, and(eq(study.locationId, location.id), eq(location.arcId, study.arcId)))
 			.where(where)
 			.orderBy(sortOrderParam === 'desc' ? desc(sortColumn) : asc(sortColumn))
 			.limit(pageSize)
@@ -158,14 +161,14 @@ export const GET: RequestHandler = async (event) => {
 					.select({ studyId: studyContact.studyId, contact })
 					.from(studyContact)
 					.innerJoin(contact, eq(studyContact.contactId, contact.id))
-					.where(inArray(studyContact.studyId, studyIds))
+					.where(and(inArray(studyContact.studyId, studyIds), eq(contact.arcId, arcId)))
 			: [],
 		studyIds.length
 			? db
 					.select({ studyId: studySeason.studyId, seasonName: season.seasonName })
 					.from(studySeason)
 					.innerJoin(season, eq(studySeason.seasonId, season.id))
-					.where(inArray(studySeason.studyId, studyIds))
+					.where(and(inArray(studySeason.studyId, studyIds), eq(season.arcId, arcId)))
 			: [],
 		studyIds.length
 			? db

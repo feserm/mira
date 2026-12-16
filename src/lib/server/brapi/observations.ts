@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import {
 	germplasm,
@@ -23,8 +23,14 @@ export function selectObservations() {
 		.from(observation)
 		.leftJoin(observationUnit, eq(observation.observationUnitId, observationUnit.id))
 		.leftJoin(observationVariable, eq(observation.observationVariableId, observationVariable.id))
-		.leftJoin(germplasm, eq(observation.germplasmId, germplasm.id))
-		.leftJoin(season, eq(observation.seasonId, season.id));
+		.leftJoin(
+			germplasm,
+			and(eq(observation.germplasmId, germplasm.id), eq(germplasm.arcId, observation.arcId))
+		)
+		.leftJoin(
+			season,
+			and(eq(observation.seasonId, season.id), eq(season.arcId, observation.arcId))
+		);
 }
 
 type ObservationRow = Awaited<ReturnType<ReturnType<typeof selectObservations>['execute']>>[number];

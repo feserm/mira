@@ -6,7 +6,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { germplasm, location, observationUnit, study, trial } from '$lib/server/db/schema';
-import { ARC_IDS, REPOS, seedBrapiFixture } from '$lib/server/test-support/brapi-fixture';
+import {
+	ARC_IDS,
+	GENEBANK_PUI,
+	REPOS,
+	seedBrapiFixture
+} from '$lib/server/test-support/brapi-fixture';
 import {
 	anonymousLocals,
 	callBrapi,
@@ -181,20 +186,22 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only r
 		});
 	});
 
-	describe('data shared between ARCs is shown to each ARC that references it', () => {
-		it('a location used by two ARCs appears under both, and not under a third', async () => {
-			const names = async (repo: string) =>
+	// ADR 0005: the same site, person or accession in two ARCs is one row per ARC, and a DbId of one
+	// ARC is unknown under another ARC's repo.
+	describe('every ARC has rows of its own', () => {
+		it('a site two ARCs name is one location per ARC', async () => {
+			const sites = async (repo: string) =>
 				(await callBrapi(locationsGET, { repo })).body.result.data.map(
-					(l: { locationName: string }) => l.locationName
+					(l: { locationDbId: string; locationName: string }) => [l.locationName, l.locationDbId]
 				);
-			expect(await names(REPOS.alpha)).toEqual(['Site X']);
-			expect(await names(REPOS.gamma)).toEqual(['Site X']);
-			expect(await names(REPOS.beta)).toEqual(['Site Y']);
-			// one row in the database: that is what "shared" means here
-			expect(await t.db.select().from(location)).toHaveLength(2);
+			const [[alpha], [gamma]] = [await sites(REPOS.alpha), await sites(REPOS.gamma)];
+			expect([alpha[0], gamma[0]]).toEqual(['Site X', 'Site X']);
+			expect(alpha[1]).not.toBe(gamma[1]);
+			expect((await sites(REPOS.beta)).map(([name]: string[]) => name)).toEqual(['Site Y']);
+			expect(await t.db.select().from(location)).toHaveLength(3);
 		});
 
-		it('a contact shared by two ARCs appears in both trials', async () => {
+		it('a person two ARCs name is one contact per ARC', async () => {
 			const roe = async (repo: string) => {
 				const [theTrial] = (await callBrapi(trialsGET, { repo })).body.result.data;
 				return theTrial.contacts.filter(
@@ -204,7 +211,30 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only r
 			const [inAlpha, inBeta] = [await roe(REPOS.alpha), await roe(REPOS.beta)];
 			expect(inAlpha).toHaveLength(1);
 			expect(inBeta).toHaveLength(1);
-			expect(inAlpha[0].contactDbId).toBe(inBeta[0].contactDbId);
+			expect(inAlpha[0].contactDbId).not.toBe(inBeta[0].contactDbId);
+		});
+
+		it("answers another ARC's germplasm, location and contact DbIds with 404 or nothing", async () => {
+			const alphaGermplasm = (await callBrapi(germplasmGET, { repo: REPOS.alpha })).body.result
+				.data as { germplasmDbId: string }[];
+			const [alphaSite] = (await callBrapi(locationsGET, { repo: REPOS.alpha })).body.result.data;
+			const [alphaTrial] = (await callBrapi(trialsGET, { repo: REPOS.alpha })).body.result.data;
+			const dataOf = async (handler: BrapiHandler, query: Record<string, string>) =>
+				(await callBrapi(handler, { repo: REPOS.gamma, query })).body.result.data;
+
+			for (const { germplasmDbId } of alphaGermplasm) {
+				expect(
+					(await callBrapi(mcpdGET, { repo: REPOS.gamma, params: { germplasmDbId } })).status
+				).toBe(404);
+				expect(await dataOf(germplasmGET, { germplasmDbId })).toEqual([]);
+				expect(await dataOf(studiesGET, { germplasmDbId })).toEqual([]);
+				expect(await dataOf(observationUnitsGET, { germplasmDbId })).toEqual([]);
+			}
+			expect(await dataOf(locationsGET, { locationDbId: alphaSite.locationDbId })).toEqual([]);
+			expect(await dataOf(studiesGET, { locationDbId: alphaSite.locationDbId })).toEqual([]);
+			for (const { contactDbId } of alphaTrial.contacts) {
+				expect(await dataOf(trialsGET, { contactDbId })).toEqual([]);
+			}
 		});
 	});
 
@@ -239,7 +269,7 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only r
 				germplasmDbId: id,
 				genus: 'Zea',
 				species: 'mays',
-				germplasmPUI: null,
+				germplasmPUI: GENEBANK_PUI,
 				commonCropName: null
 			});
 		});

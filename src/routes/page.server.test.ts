@@ -164,7 +164,8 @@ describe.skipIf(!hasTestDb)('dashboard shows only ARCs the viewer can read (S2.4
 		return { data, counts, repos: data.servers.map((s: { alias: string }) => s.alias) as string[] };
 	};
 	const rows = async (
-		table: typeof trial | typeof study | typeof observationUnit,
+		table:
+			typeof trial | typeof study | typeof observationUnit | typeof germplasm | typeof location,
 		arcIds: number[]
 	) => (await t.db.select({ n: count() }).from(table).where(inArray(table.arcId, arcIds)))[0].n;
 
@@ -180,33 +181,25 @@ describe.skipIf(!hasTestDb)('dashboard shows only ARCs the viewer can read (S2.4
 		expect(bob.counts['Observation units']).toBe(await rows(observationUnit, [ARC_IDS.gamma]));
 	});
 
-	it('counts shared tables only for rows an accessible ARC references', async () => {
-		const distinct = async (arcIds: number[], column: 'germplasmId' | 'locationId') =>
-			new Set(
-				(
-					await t.db
-						.select({
-							v: column === 'germplasmId' ? observationUnit.germplasmId : study.locationId
-						})
-						.from(column === 'germplasmId' ? observationUnit : study)
-						.where(inArray(column === 'germplasmId' ? observationUnit.arcId : study.arcId, arcIds))
-				)
-					.map((r) => r.v)
-					.filter(Boolean)
-			).size;
+	// Germplasm and locations are per ARC (ADR 0005): a viewer's count is the rows of the ARCs they
+	// can read, so the same site or accession in two of them counts twice, as it is served twice.
+	it('counts germplasm and locations of the accessible ARCs only, one row per ARC', async () => {
 		const [totalGermplasm] = await t.db.select({ n: count() }).from(germplasm);
 		const [totalLocations] = await t.db.select({ n: count() }).from(location);
 
 		const bob = await view('bob'); // only gamma
-		expect(bob.counts.Germplasm).toBe(await distinct([ARC_IDS.gamma], 'germplasmId'));
-		expect(bob.counts.Locations).toBe(await distinct([ARC_IDS.gamma], 'locationId'));
+		expect(bob.counts.Germplasm).toBe(await rows(germplasm, [ARC_IDS.gamma]));
+		expect(bob.counts.Locations).toBe(await rows(location, [ARC_IDS.gamma]));
 		// the fixture's other ARCs bring germplasm and a site of their own: a global count would be higher
 		expect(bob.counts.Germplasm).toBeLessThan(totalGermplasm.n);
 		expect(bob.counts.Locations).toBeLessThan(totalLocations.n);
 
+		// alpha and gamma both have a Seed-A of the same PUI and both use Site X: two rows each
 		const alice = await view('alice');
 		const both = [ARC_IDS.alpha, ARC_IDS.gamma];
-		expect(alice.counts.Germplasm).toBe(await distinct(both, 'germplasmId'));
+		expect(alice.counts.Germplasm).toBe(await rows(germplasm, both));
+		expect(alice.counts.Germplasm).toBe(3);
+		expect(alice.counts.Locations).toBe(2);
 		expect(alice.counts.Germplasm).toBeLessThan(totalGermplasm.n);
 
 		// no global count of a table that cannot be attributed to an ARC is ever shown
