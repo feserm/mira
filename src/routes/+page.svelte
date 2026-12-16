@@ -4,7 +4,7 @@
 	import { browser } from '$app/environment';
 	import type { PageProps } from './$types';
 	import UserStats from '$lib/components/dashboard/UserStats.svelte';
-	import type { DashboardLayoutItem } from '$lib/server/db/schema';
+	import type { DashboardLayoutItem } from '$lib/dashboard/widgets';
 	import {
 		IconPlus,
 		IconPencil,
