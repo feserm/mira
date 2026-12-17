@@ -1,5 +1,6 @@
-/** A stand-in for PLANTdataHUB: the OIDC endpoints (discovery and the refresh grant) and
- *  `GET /api/v4/projects/:id`, installed as the global `fetch`. It counts refresh grants and project
+/** A stand-in for PLANTdataHUB: the OIDC endpoints (discovery and the refresh grant),
+ *  `GET /api/v4/projects/:id`, and the calls behind the write credential (W4: `/personal_access_tokens/self`,
+ *  `/user`, `/projects/:id/members/all/:user`, `/projects/:id/repository/branches/:name`), installed as the global `fetch`. It counts refresh grants and project
  *  calls and never exposes the tokens it hands out beyond what the caller passes in. Call
  *  `vi.unstubAllGlobals()` afterwards.
  *
@@ -26,6 +27,26 @@ export interface GitlabStub {
 	projectCalls(): { id: number; token: string | undefined }[];
 	/** Every project call from now on fails this way; `undefined` restores normal answers. */
 	failProjects(fault: ProjectFault | undefined): void;
+
+	// --- the write credential (W4) ---
+	/** Who a token is (`GET /user`). Also accepts the token. */
+	setUser(
+		token: string,
+		user: { id: number; username: string; name?: string; bot?: boolean }
+	): void;
+	/** Makes a token a personal access token (`GET /personal_access_tokens/self`); an OAuth token without
+	 *  this answers 404 there, as GitLab does. `expiresAt` is GitLab's date, `YYYY-MM-DD`. */
+	setPat(
+		token: string,
+		pat: { scopes: string[]; active?: boolean; revoked?: boolean; expiresAt?: string | null }
+	): void;
+	/** A user's effective role in a project (`GET /projects/:id/members/all/:user`); 0 removes it. */
+	setMember(projectId: number, userId: number, accessLevel: number): void;
+	/** The project's default branch and who may push to it (`can_push` in `GET .../branches/:name`):
+	 *  30 Developers + Maintainers, 40 Maintainers (GitLab's default), 0 no one. */
+	setBranch(projectId: number, branch: { name: string; pushLevel: 0 | 30 | 40 }): void;
+	/** Every call to the API outside the project endpoint, oldest first: path and token. */
+	apiCalls(): { path: string; token: string | undefined }[];
 }
 
 export interface GitlabStubOptions {
@@ -51,6 +72,18 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 	const calls: { id: number; token: string | undefined }[] = [];
 	let fault: ProjectFault | undefined;
 	let valid = opts.singleUseFrom;
+	const users = new Map<string, { id: number; username: string; name?: string; bot?: boolean }>();
+	const pats = new Map<
+		string,
+		{ scopes: string[]; active?: boolean; revoked?: boolean; expiresAt?: string | null }
+	>();
+	const memberLevels = new Map<string, number>();
+	const branches = new Map<number, { name: string; pushLevel: 0 | 30 | 40 }>();
+	const apiCalls: { path: string; token: string | undefined }[] = [];
+	const levelOf = (projectId: number, token: string | undefined) => {
+		const user = token === undefined ? undefined : users.get(token);
+		return user ? (memberLevels.get(`${projectId}:${user.id}`) ?? 0) : 0;
+	};
 	const json = (body: unknown, status = 200) =>
 		new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -91,7 +124,70 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 					(token !== undefined &&
 						(project.visibility === 'internal' || project.members.has(token))));
 			if (!project || !visible) return json({ message: '404 Project Not Found' }, 404);
-			return json({ id, visibility: project.visibility, path: `project-${id}` });
+			const level = levelOf(id, token);
+			return json({
+				id,
+				visibility: project.visibility,
+				path: `project-${id}`,
+				default_branch: branches.get(id)?.name ?? 'main',
+				permissions: {
+					project_access: level ? { access_level: level } : null,
+					group_access: null
+				}
+			});
+		}
+		const api = new RegExp(`^${base}/api/v4(/[^?]*)`).exec(url);
+		if (api) {
+			const path = api[1];
+			const auth = new Headers(init?.headers).get('authorization');
+			const token = auth?.replace(/^Bearer /, '');
+			apiCalls.push({ path, token });
+			if (token === undefined || !tokens.has(token))
+				return json({ message: '401 Unauthorized' }, 401);
+			if (path === '/personal_access_tokens/self') {
+				const pat = pats.get(token);
+				const user = users.get(token);
+				if (!pat || !user) return json({ message: '404 Not Found' }, 404);
+				return json({
+					id: 1,
+					name: 'stub',
+					scopes: pat.scopes,
+					active: pat.active ?? true,
+					revoked: pat.revoked ?? false,
+					expires_at: pat.expiresAt === undefined ? '2099-12-31' : pat.expiresAt,
+					user_id: user.id
+				});
+			}
+			if (path === '/user') {
+				const user = users.get(token);
+				if (!user) return json({ message: '404 Not Found' }, 404);
+				return json({ name: user.username, bot: false, ...user, state: 'active' });
+			}
+			const member = /^\/projects\/(\d+)\/members\/all\/(\d+)$/.exec(path);
+			if (member) {
+				const [projectId, userId] = [Number(member[1]), Number(member[2])];
+				if (!levelOf(projectId, token) && !projects.get(projectId)?.members.has(token))
+					return json({ message: '404 Project Not Found' }, 404);
+				const level = memberLevels.get(`${projectId}:${userId}`);
+				if (!level) return json({ message: '404 Not found' }, 404);
+				return json({ id: userId, access_level: level, state: 'active' });
+			}
+			const branch = /^\/projects\/(\d+)\/repository\/branches\/([^/]+)$/.exec(path);
+			if (branch) {
+				const projectId = Number(branch[1]);
+				const rule = branches.get(projectId) ?? { name: 'main', pushLevel: 40 };
+				if (decodeURIComponent(branch[2]) !== rule.name)
+					return json({ message: '404 Branch Not Found' }, 404);
+				const level = levelOf(projectId, token);
+				if (!level) return json({ message: '404 Project Not Found' }, 404);
+				return json({
+					name: rule.name,
+					protected: true,
+					default: true,
+					developers_can_push: rule.pushLevel === 30,
+					can_push: rule.pushLevel > 0 && level >= rule.pushLevel
+				});
+			}
 		}
 		if (url === `${base}/oauth/token`) {
 			const body = String(init?.body ?? (input instanceof Request ? await input.text() : ''));
@@ -122,6 +218,17 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 		acceptToken: (token) => void tokens.add(token),
 		rejectToken: (token) => void tokens.delete(token),
 		projectCalls: () => [...calls],
-		failProjects: (f) => void (fault = f)
+		failProjects: (f) => void (fault = f),
+		setUser: (token, user) => {
+			tokens.add(token);
+			users.set(token, user);
+		},
+		setPat: (token, pat) => void pats.set(token, pat),
+		setMember: (projectId, userId, level) => {
+			if (level) memberLevels.set(`${projectId}:${userId}`, level);
+			else memberLevels.delete(`${projectId}:${userId}`);
+		},
+		setBranch: (projectId, branch) => void branches.set(projectId, branch),
+		apiCalls: () => [...apiCalls]
 	};
 }

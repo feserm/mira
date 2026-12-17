@@ -45,6 +45,45 @@ describe('validateEnv', () => {
 		expect(JSON.stringify(short.errors)).not.toContain('short-secret');
 	});
 
+	it('write-back is off by default; WRITE_BACK_ENABLED=true requires its own key, never echoed', () => {
+		expect(validateEnv(valid).config.writeBack).toBeUndefined();
+		// a key alone does not switch it on
+		const keyOnly = validateEnv({ ...valid, WRITE_CREDENTIAL_KEY: 'w'.repeat(40) });
+		expect(keyOnly.errors).toEqual([]);
+		expect(keyOnly.config.writeBack).toBeUndefined();
+
+		const on = validateEnv({
+			...valid,
+			WRITE_BACK_ENABLED: 'TRUE',
+			WRITE_CREDENTIAL_KEY: 'w'.repeat(40)
+		});
+		expect(on.errors).toEqual([]);
+		expect(on.config.writeBack).toEqual({ credentialKey: 'w'.repeat(40) });
+
+		expect(validateEnv({ ...valid, WRITE_BACK_ENABLED: 'true' }).errors).toEqual([
+			'WRITE_CREDENTIAL_KEY is required when WRITE_BACK_ENABLED is true'
+		]);
+		const short = validateEnv({
+			...valid,
+			WRITE_BACK_ENABLED: 'true',
+			WRITE_CREDENTIAL_KEY: 'short-write-key'
+		});
+		expect(short.errors).toEqual(['WRITE_CREDENTIAL_KEY must be at least 32 characters']);
+		expect(JSON.stringify(short)).not.toContain('short-write-key');
+		const same = validateEnv({
+			...valid,
+			WRITE_BACK_ENABLED: 'true',
+			WRITE_CREDENTIAL_KEY: valid.BETTER_AUTH_SECRET
+		});
+		expect(same.errors).toEqual([
+			'WRITE_CREDENTIAL_KEY must not be the same as BETTER_AUTH_SECRET'
+		]);
+		expect(same.config.writeBack).toBeUndefined();
+		expect(validateEnv({ ...valid, WRITE_BACK_ENABLED: 'yes' }).errors).toEqual([
+			'WRITE_BACK_ENABLED must be true or false'
+		]);
+	});
+
 	it('CSP_MODE defaults to report-only, and takes enforce, report-only or off', () => {
 		expect(validateEnv(valid).config.security.cspMode).toBe('report-only');
 		for (const mode of ['enforce', 'report-only', 'off'])

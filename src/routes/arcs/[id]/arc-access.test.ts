@@ -51,6 +51,8 @@ describe('every /arcs/[id] entry point is found', () => {
 		expect(names).toContain('+page.server.ts load');
 		expect(names).toContain('job/+server.ts GET');
 		expect(names).toContain('ro-crate/+server.ts GET');
+		expect(names).toContain('+page.server.ts action storeWriteCredential');
+		expect(names).toContain('+page.server.ts action removeWriteCredential');
 		expect(ENTRIES.length).toBeGreaterThanOrEqual(6);
 	});
 });

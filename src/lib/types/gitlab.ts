@@ -43,6 +43,11 @@ export interface GitlabProjectDetail extends GitlabProjectSummary {
 	readme_url: string | null;
 	license: GitlabLicense | null;
 	statistics?: GitlabProjectStatistics;
+	/** The caller's own role, directly and through the namespace's group (not through group shares). */
+	permissions?: {
+		project_access: { access_level: number } | null;
+		group_access: { access_level: number } | null;
+	};
 }
 
 export interface Pagination {

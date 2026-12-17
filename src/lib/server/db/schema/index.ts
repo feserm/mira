@@ -7,3 +7,4 @@ export * from './brapi/phenotyping';
 export * from './dashboard';
 export * from './logging';
 export * from './api-token';
+export * from './write-credential';

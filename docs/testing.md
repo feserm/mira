@@ -131,6 +131,8 @@ Every suite that reaches a BrAPI handler, an `/arcs/[id]` entry point or the das
 - `stubGitlab()` (`test-support/gitlab-stub.ts`), which stands in for the OIDC endpoints and for `GET /api/v4/projects/:id`. Suites that are not about access use `stubGitlab({ unknownProjects: 'public' })`: every ARC is public and nobody needs a login. Suites about access register projects with `setProject(id, { visibility, members })` (members are access tokens), accept tokens with `acceptToken`, and break GitLab with `failProjects(status | 'network' | 'hang')`; `projectCalls()` records who asked (token or anonymous). `seedOidcLogin` (`test-support/oidc-seed.ts`) stores a user's encrypted login the way a real sign-in does.
 - The answers are cached in process: call `resetArcAccessCache()` in `beforeEach`, and use `vi.useFakeTimers({ toFake: ['Date'] })` to move past the TTL.
 
+For the write credential (W4) the stub also answers `/personal_access_tokens/self` (`setPat`), `/user` (`setUser`), `members/all/:user` (`setMember`) and `repository/branches/:name` with a `can_push` computed from the caller's role and the branch's push level (`setBranch`); `apiCalls()` records path and token. `arcs/[id]/write-credential.test.ts` uses them.
+
 The stub encodes what the access check relies on (anonymous callers see only public projects, an unknown token is a 401, internal projects need any known token, private ones a member). It is **not** evidence that real PLANTdataHUB behaves so: see the S2.4b list in the sprint plan.
 
 ## 10. Edge hardening (S2.6, S2.7)
