@@ -82,6 +82,31 @@ describe.skipIf(!hasTestDb)('/account/tokens (real Postgres, DML-only role)', ()
 		expect(page.tokens.map((x: Any) => x.name)).toContain('notebook');
 	});
 
+	it('creates a read token by default and a write token only when the box is ticked', async () => {
+		const read = (await actions.create(
+			event(me(), { name: 'reader', expiresInDays: '30' }).ev
+		)) as Any;
+		expect(read.created.scopes).toEqual(['read']);
+		expect((await verifyApiToken(read.created.token))?.scopes).toEqual(['read']);
+
+		const write = (await actions.create(
+			event(me(), { name: 'gridscore', expiresInDays: '30', write: 'on' }).ev
+		)) as Any;
+		expect(write.created.scopes).toEqual(['read', 'write']);
+		expect((await verifyApiToken(write.created.token))?.scopes).toEqual(['read', 'write']);
+
+		// only the checkbox value counts
+		const odd = (await actions.create(
+			event(me(), { name: 'odd', expiresInDays: '30', write: 'true' }).ev
+		)) as Any;
+		expect(odd.created.scopes).toEqual(['read']);
+
+		const page = (await load(event(me()).ev)) as Any;
+		const scopesOf = (name: string) => page.tokens.find((x: Any) => x.name === name).scopes;
+		expect(scopesOf('reader')).toEqual(['read']);
+		expect(scopesOf('gridscore')).toEqual(['read', 'write']);
+	});
+
 	it('supports every lifetime, including "never" only when asked for explicitly', async () => {
 		for (const [value, days] of [
 			['30', 30],

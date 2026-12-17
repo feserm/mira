@@ -78,6 +78,13 @@
       "when": 1797423341678,
       "tag": "0010_per_arc_entities",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797511347823,
+      "tag": "0011_api_token_scopes",
+      "breakpoints": true
     }
   ]
 }

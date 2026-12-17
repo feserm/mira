@@ -10,6 +10,7 @@ import { logServerError, observeRequest } from '$lib/server/observability';
 import { securityHeaders } from '$lib/server/security-headers';
 import { CSP_REPORT_PATH } from '$lib/server/csp-directives';
 import { AUTH_PATH_PREFIX, observeAuthResponse, pinAuthClient } from '$lib/server/auth-rate-limit';
+import { BRAPI_PATH, brapiCors } from '$lib/server/brapi/cors';
 
 // Probe and scrape paths bypass session lookup, request logging and request metrics: kubelet and
 // Prometheus send no cookies and must not write a log line or a request_logs row every few seconds.
@@ -24,6 +25,9 @@ const addSecurityHeaders = securityHeaders({
 	https: config.origin.startsWith('https:'),
 	connectOrigin: config.matomo && new URL(config.matomo.url).origin
 });
+
+// Browser apps on other sites (GridScore) calling BrAPI with an API token (docs/security-headers.md section 5).
+const cors = brapiCors(config.brapiCorsOrigins);
 
 // adapter-node traps SIGTERM/SIGINT itself, stops accepting connections, waits for in-flight
 // requests, and only then emits 'sveltekit:shutdown'. Hooking that event (rather than the signals)
@@ -47,8 +51,6 @@ if (!building && !globals[SHUTDOWN_REGISTERED]) {
 	});
 }
 
-const BRAPI_PATH = /^\/[^/]+\/brapi\/v2(?:\/|$)/;
-
 const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	const session = await auth.api.getSession({ headers: event.request.headers });
 
@@ -67,15 +69,24 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 export const handle: Handle = async ({ event, resolve }) => {
 	if (PROBE_PATHS.has(event.url.pathname)) return addSecurityHeaders(await resolve(event));
 
+	const brapi = BRAPI_PATH.test(event.url.pathname);
+	// A CORS preflight carries no credentials and reaches no route: answered here, before the session
+	// lookup, and like the probes without a log line, a request_logs row or request metrics (a browser sends
+	// one before most token calls, which would double every count).
+	if (brapi && event.request.method === 'OPTIONS')
+		return addSecurityHeaders(cors.preflight(event.request));
+
 	const observation = observeRequest(event);
 	let status = 500;
 
 	try {
-		const response = await handleBetterAuth({ event, resolve });
+		let response = await handleBetterAuth({ event, resolve });
 		status = response.status;
-		return addSecurityHeaders(observation.stamp(response));
+		response = observation.stamp(response);
+		if (brapi) response = cors.decorate(event.request, response);
+		return addSecurityHeaders(response);
 	} finally {
-		observation.finish(status, { brapi: BRAPI_PATH.test(event.url.pathname) });
+		observation.finish(status, { brapi });
 	}
 };
 

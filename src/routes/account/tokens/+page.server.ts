@@ -57,6 +57,8 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const name = String(form.get('name') ?? '').trim();
 		const expiry = String(form.get('expiresInDays') ?? '');
+		// A checkbox: present when ticked. Off by default; a leaked read token stays read-only.
+		const write = form.get('write') === 'on';
 
 		if (!name || name.length > MAX_NAME_LENGTH)
 			return fail(400, {
@@ -74,8 +76,16 @@ export const actions: Actions = {
 				name
 			});
 
-		const { token, info } = await createApiToken(user.id, name, days);
-		return { created: { token, name: info.name, prefix: info.prefix, expiresAt: info.expiresAt } };
+		const { token, info } = await createApiToken(user.id, name, days, new Date(), { write });
+		return {
+			created: {
+				token,
+				name: info.name,
+				prefix: info.prefix,
+				expiresAt: info.expiresAt,
+				scopes: info.scopes
+			}
+		};
 	},
 
 	revoke: async (event) => {

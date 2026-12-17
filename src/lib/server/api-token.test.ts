@@ -51,6 +51,29 @@ describe.skipIf(!hasTestDb)('API tokens (real Postgres, DML-only role)', () => {
 		expect(info).not.toHaveProperty('tokenHash');
 	});
 
+	it('reads by default, writes only when asked, and the database allows no other scopes', async () => {
+		const reader = await createApiToken(t.userId, 'reader', 30);
+		const writer = await createApiToken(t.userId, 'writer', 30, new Date(), { write: true });
+		expect(reader.info.scopes).toEqual(['read']);
+		expect(writer.info.scopes).toEqual(['read', 'write']);
+		expect((await verifyApiToken(reader.token))?.scopes).toEqual(['read']);
+		expect((await verifyApiToken(writer.token))?.scopes).toEqual(['read', 'write']);
+		const listed = await listApiTokens(t.userId);
+		expect(listed.find((x) => x.id === writer.info.id)?.scopes).toEqual(['read', 'write']);
+
+		// a row inserted without scopes (as every token before the migration) is read-only
+		const [plain] = await t.client`
+			insert into api_token (user_id, name, token_hash, prefix)
+			values (${t.userId}, 'legacy', ${'h'.repeat(64)}, 'mira_leg') returning scopes`;
+		expect(plain.scopes).toEqual(['read']);
+		// write without read, unknown values and an empty set are refused by the check constraint
+		for (const scopes of [['write'], ['read', 'admin'], []]) {
+			await expect(
+				t.client`update api_token set scopes = ${scopes}::text[] where id = ${reader.info.id}`
+			).rejects.toThrow(/api_token_scopes_check/);
+		}
+	});
+
 	it('makes every token different and expiry follows the chosen lifetime', async () => {
 		const now = new Date('2030-01-01T00:00:00Z');
 		const a = await createApiToken(t.userId, 'a', 30, now);

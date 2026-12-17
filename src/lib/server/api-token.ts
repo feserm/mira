@@ -18,6 +18,16 @@ export const DEFAULT_EXPIRY_DAYS = 90;
 export const MAX_ACTIVE_TOKENS_PER_USER = 25;
 const DAY_MS = 86_400_000;
 
+/** What a token may do (ADR 0001 amendment, ADR 0007 section 8). Every token reads; `write` is chosen at
+ *  creation, off by default, and is stored with `read` (`{read,write}`): write implies read. */
+export type ApiTokenScope = 'read' | 'write';
+export const READ_SCOPES: ApiTokenScope[] = ['read'];
+export const WRITE_SCOPES: ApiTokenScope[] = ['read', 'write'];
+
+export function canWrite(scopes: readonly string[]): boolean {
+	return scopes.includes('write');
+}
+
 /** A random token has 256 bits of entropy, so a fast hash is enough: there is nothing to brute-force. */
 export function hashToken(token: string): string {
 	return createHash('sha256').update(token).digest('hex');
@@ -35,6 +45,8 @@ export interface ApiTokenInfo {
 	expiresAt: Date | null;
 	lastUsedAt: Date | null;
 	revokedAt: Date | null;
+	/** `['read']` or `['read', 'write']` (a check constraint allows nothing else). */
+	scopes: string[];
 }
 
 const infoColumns = {
@@ -44,7 +56,8 @@ const infoColumns = {
 	createdAt: apiToken.createdAt,
 	expiresAt: apiToken.expiresAt,
 	lastUsedAt: apiToken.lastUsedAt,
-	revokedAt: apiToken.revokedAt
+	revokedAt: apiToken.revokedAt,
+	scopes: apiToken.scopes
 };
 
 /** Creates a token for `userId`. The returned `token` is the only time the secret exists in plaintext. */
@@ -52,7 +65,8 @@ export async function createApiToken(
 	userId: string,
 	name: string,
 	expiresInDays: number | null,
-	now = new Date()
+	now = new Date(),
+	{ write = false }: { write?: boolean } = {}
 ): Promise<{ token: string; info: ApiTokenInfo }> {
 	const token = generateToken();
 	const [info] = await db
@@ -63,7 +77,8 @@ export async function createApiToken(
 			tokenHash: hashToken(token),
 			prefix: token.slice(0, DISPLAY_PREFIX_LENGTH),
 			createdAt: now,
-			expiresAt: expiresInDays === null ? null : new Date(now.getTime() + expiresInDays * DAY_MS)
+			expiresAt: expiresInDays === null ? null : new Date(now.getTime() + expiresInDays * DAY_MS),
+			scopes: write ? WRITE_SCOPES : READ_SCOPES
 		})
 		.returning(infoColumns);
 	return { token, info };
@@ -109,6 +124,7 @@ export function tokenStatus(
 export type VerifiedToken = {
 	tokenId: string;
 	lastUsedAt: Date | null;
+	scopes: string[];
 	user: typeof user.$inferSelect;
 };
 
@@ -126,6 +142,7 @@ export async function verifyApiToken(
 			expiresAt: apiToken.expiresAt,
 			revokedAt: apiToken.revokedAt,
 			lastUsedAt: apiToken.lastUsedAt,
+			scopes: apiToken.scopes,
 			user
 		})
 		.from(apiToken)
@@ -140,7 +157,12 @@ export async function verifyApiToken(
 	if (row.user.banned && (!row.user.banExpires || row.user.banExpires.getTime() > now.getTime()))
 		return undefined;
 
-	return { tokenId: row.tokenId, lastUsedAt: row.lastUsedAt, user: row.user };
+	return {
+		tokenId: row.tokenId,
+		lastUsedAt: row.lastUsedAt,
+		scopes: row.scopes,
+		user: row.user
+	};
 }
 
 /** Records use without delaying or failing the request: at most one write per token per

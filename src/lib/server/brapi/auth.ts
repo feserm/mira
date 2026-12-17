@@ -1,5 +1,5 @@
 import { error, type RequestEvent } from '@sveltejs/kit';
-import { TOKEN_PATTERN, touchLastUsed, verifyApiToken } from '$lib/server/api-token';
+import { canWrite, TOKEN_PATTERN, touchLastUsed, verifyApiToken } from '$lib/server/api-token';
 import { brapiAuthFailures, tokenRateLimitHits } from '$lib/server/metrics';
 import { createRateLimiter } from '$lib/server/rate-limit';
 
@@ -37,6 +37,12 @@ function bearerToken(request: Request): string | null | undefined {
 	return match ? match[1] : null;
 }
 
+export interface AuthenticateOptions {
+	/** A write route (W5, W8): only an API token with the `write` scope passes. */
+	write?: boolean;
+	now?: Date;
+}
+
 /**
  * The one authentication check every BrAPI handler starts with. Accepts `Authorization: Bearer <api
  * token>` or the better-auth session cookie (already in `locals.user`) and returns the caller, or
@@ -44,13 +50,20 @@ function bearerToken(request: Request): string | null | undefined {
  * active token is always a 401, even when a valid session cookie is sent too: the cookie is never a
  * fallback. On success `locals.user` is the caller and `locals.authMethod` says how they got in.
  * Nothing here checks GitLab access to the ARC: `resolveReadableArc` (`arc.ts`) does, right after.
+ *
+ * With `{ write: true }` the caller must also be allowed to write (ADR 0007 section 8): a token without
+ * the `write` scope is a 403, and so is a session cookie, always: writes come from clients that hold a
+ * token, and refusing the cookie keeps write routes out of reach of cross-site request forgery. Both 403s
+ * come after authentication, so `locals` still names the caller for the request log.
  */
-export async function authenticateBrapi(event: Event, now = new Date()) {
+export async function authenticateBrapi(event: Event, options: AuthenticateOptions = {}) {
+	const { write = false, now = new Date() } = options;
 	const presented = bearerToken(event.request);
 
 	if (presented === undefined) {
 		if (!event.locals.user) unauthorized(event, 'Not signed in', 'not_signed_in');
 		event.locals.authMethod = 'session';
+		if (write) brapiError(403, 'Writing needs an API token with the write scope, not a session');
 		return event.locals.user;
 	}
 
@@ -71,5 +84,11 @@ export async function authenticateBrapi(event: Event, now = new Date()) {
 	event.locals.user = verified.user;
 	event.locals.session = undefined;
 	event.locals.authMethod = 'token';
+
+	if (write && !canWrite(verified.scopes)) {
+		// RFC 6750 section 3.1: the token is valid but lacks the scope.
+		event.setHeaders({ 'www-authenticate': 'Bearer error="insufficient_scope", scope="write"' });
+		brapiError(403, 'This API token cannot write: create one that can write observations');
+	}
 	return verified.user;
 }

@@ -233,7 +233,7 @@ monitoring:
 
 # --- Security headers (S2.7) ---------------------------------------------------------------------
 # Set by the app on every response (docs/security-headers.md). Nonces, the policy itself and the other
-# headers are fixed in the code; only the two choices below are settings.
+# headers are fixed in the code; only the choices below are settings.
 security:
   csp:
     # report-only: browsers report violations (mira_csp_violations_total) and block nothing. Start here on
@@ -243,6 +243,11 @@ security:
     # Strict-Transport-Security max-age in seconds (default 180 days), sent only when the origin is https.
     # 0 = no header. Do not raise it before TLS has been stable for a while: browsers remember it.
     maxAge: 15552000
+  cors:
+    # Browser apps on other sites that may call the BrAPI routes with an API token (BRAPI_CORS_ORIGINS,
+    # docs/security-headers.md section 5). Comma separated exact origins, or none. Requests with only the
+    # session cookie never get CORS headers. Do not add CORS at the ingress as well.
+    brapiOrigins: https://gridscore.hutton.ac.uk
 
 # --- Network policies (S2.6) ---------------------------------------------------------------------
 # Off by default, on purpose: the chart cannot know three cluster facts (the namespace of the ingress

@@ -56,6 +56,45 @@ describe('validateEnv', () => {
 		]);
 	});
 
+	it('BRAPI_CORS_ORIGINS defaults to GridScore, takes a list of exact origins, and none', () => {
+		expect(validateEnv(valid).config.brapiCorsOrigins).toEqual(['https://gridscore.hutton.ac.uk']);
+		const list = validateEnv({
+			...valid,
+			BRAPI_CORS_ORIGINS: ' https://gridscore.hutton.ac.uk , https://field.example.org:8443,'
+		});
+		expect(list.errors).toEqual([]);
+		expect(list.config.brapiCorsOrigins).toEqual([
+			'https://gridscore.hutton.ac.uk',
+			'https://field.example.org:8443'
+		]);
+		expect(validateEnv({ ...valid, BRAPI_CORS_ORIGINS: 'None' }).config.brapiCorsOrigins).toEqual(
+			[]
+		);
+		// http only for local development
+		const local = { ...valid, BRAPI_CORS_ORIGINS: 'http://localhost:8080' };
+		expect(validateEnv({ ...local, NODE_ENV: 'development' }).errors).toEqual([]);
+		expect(validateEnv(local).errors).toHaveLength(1);
+	});
+
+	it.each([
+		['a wildcard', '*'],
+		['a wildcard host', 'https://*.hutton.ac.uk'],
+		['a trailing slash', 'https://gridscore.hutton.ac.uk/'],
+		['a path', 'https://gridscore.hutton.ac.uk/app'],
+		['upper case', 'https://GridScore.hutton.ac.uk'],
+		['the default port spelled out', 'https://gridscore.hutton.ac.uk:443'],
+		['no scheme', 'gridscore.hutton.ac.uk'],
+		['the null origin', 'null'],
+		['another scheme', 'ftp://gridscore.hutton.ac.uk'],
+		['only commas', ',,'],
+		['one bad entry among good ones', 'https://gridscore.hutton.ac.uk, https://x.org/']
+	])('rejects BRAPI_CORS_ORIGINS with %s, without echoing it', (_name, value) => {
+		const { errors } = validateEnv({ ...valid, BRAPI_CORS_ORIGINS: value });
+		expect(errors).toHaveLength(1);
+		expect(errors[0]).toMatch(/^BRAPI_CORS_ORIGINS must be/);
+		if (value !== ',,') expect(errors[0]).not.toContain(value);
+	});
+
 	it('takes MATOMO_URL and MATOMO_SITE_ID together or not at all', () => {
 		const url = 'https://stats.example.org/matomo/';
 		expect(validateEnv(valid).config.matomo).toBeUndefined();

@@ -347,6 +347,15 @@
 							"minimum": 0
 						}
 					}
+				},
+				"cors": {
+					"type": "object",
+					"properties": {
+						"brapiOrigins": {
+							"type": "string",
+							"pattern": "^(none|https?://[a-z0-9.-]+(:[0-9]+)?(\\s*,\\s*https?://[a-z0-9.-]+(:[0-9]+)?)*)$"
+						}
+					}
 				}
 			}
 		},
