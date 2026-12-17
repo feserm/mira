@@ -25,6 +25,9 @@ RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 # --- runtime ---
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
+# adapter-node's body limit (default 512K), as the BrAPI write routes need (src/lib/server/brapi/body.ts).
+# The chart sets it too (config.bodySizeLimit).
+ENV BODY_SIZE_LIMIT=5M
 # The base image lags behind Debian security updates, so apply them (Trivy fails the build on fixable
 # HIGH/CRITICAL findings). Also drop npm, corepack and yarn: the app is started with plain `node`, and
 # the packages bundled inside npm only add scanner findings and attack surface.

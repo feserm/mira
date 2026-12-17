@@ -38,8 +38,8 @@ From the spikes and captures (details in the ADR's Context):
 | W1  | Reader: datetimes, collector, `row=` selectors | none       | small  | done  |
 | W2  | Deterministic IDs                              | none       | small  | done  |
 | W3  | CORS for BrAPI, and a `write` scope on tokens  | none       | medium | done  |
-| W4  | Write credential per ARC, and readiness check  | W3         | large  | open  |
-| W5  | `POST /observationunits` (resolve only)        | W3         | small  | open  |
+| W4  | Write credential per ARC, and readiness check  | W3         | large  | done  |
+| W5  | `POST /observationunits` (resolve only)        | W3         | small  | done  |
 | W6  | Batch planner (pure: what to append where)     | W1         | large  | done  |
 | W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | open  |
 | W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open  |
@@ -150,6 +150,36 @@ GridScore.
   `main` protected, non-maintainer tries to store. The secret never appears in a response, a log
   or the page data.
 
+Spike (2026-12-17, PLANTdataHUB 19.6.1-ee, free plan, GETs only on the bot's project): the service
+account's token reads `/personal_access_tokens/self`, `/user`, its own `members/all/:id` and
+`repository/branches/:default`; a Maintainer's OIDC token reads `/user` and `members/all/:id` (also the bot's) and the
+protected-branch rules. Whether a **Developer** may read `protected_branches` was not settled (no Developer token, and
+GitLab's source does not say), so readiness does not read the rules at all (decided 2026-12-17): it asks GitLab
+`GET /repository/branches/:default` **with the bot's token** and uses `can_push`, GitLab's own answer for that account.
+`permissions.project_access` is null for an Owner through a group, so roles come from `members/all/:id`.
+
+Done: table `arc_write_credential` (migration `0013`), `write/secret.ts` (`Secret`, redacted in JSON, strings and
+`inspect`; `symmetricEncrypt` under `WRITE_CREDENTIAL_KEY`), `write/gitlab-checks.ts` (the GitLab questions, each with its
+fix), `write/credential.ts` (`storeWriteCredential`, `removeWriteCredential`, `checkWriteReadiness`,
+`resolveWriteCredential` over a list of `WriteCredentialSource`s, the project one first), the panel on `/arcs/[id]`
+(`WriteCredential.svelte`, actions `storeWriteCredential` and `removeWriteCredential`). Choices beyond the bullets:
+
+- **"Used" is an explicit switch**, `WRITE_BACK_ENABLED=true`, which makes `WRITE_CREDENTIAL_KEY` required (32+
+  characters, not `BETTER_AUTH_SECRET`). The key alone does not switch it on, so a key lost from a Secret stops the app
+  with a message instead of turning write-back off unnoticed. Chart: `writeBack.enabled`, `secrets.writeCredentialKey`
+  (web pods only; W9 adds the worker).
+- **Validation on save** also requires the token to belong to a bot (`/user` `bot: true`): a person's PAT is refused
+  (confirmed 2026-12-17, as ADR 0007 decides).
+  The Maintainer check is fresh (no cache), with the user's own login, `members/all/:id` level 40 or more.
+- **Readiness** runs live on every call (page load and, in W8, each write): token valid with `api`, same bot as stored,
+  Developer or more, not within a day of its expiry (`EXPIRY_BLOCK_MS`; a warning from 30 days), then `can_push`. The
+  outcome is written to `validated_at` / `last_error`. Up to five GitLab calls; not cached (decided
+  2026-12-17), so a revoked token or a changed branch rule shows at once. Revisit if W8 needs it.
+- **History:** replacing or removing sets `removed_at` and clears the secret (a check constraint), so who stored which
+  bot stays visible. One active row per ARC by a partial unique index; saves are serialized per ARC. A credential needs
+  the ARC's staging row (it is imported at least once).
+- Rotation: `docs/secret-rotation.md`, second part. No re-encrypt step: owners store the token again.
+
 ### W5. `POST /observationunits` (resolve only)
 
 - New handler next to the GET in `src/routes/[repo]/brapi/v2/observationunits/+server.ts`: `authenticateBrapi`, the
@@ -162,6 +192,22 @@ GridScore.
   out. Never create a unit, and never change a stored one.
 - The body is limited in size (1,100 units with nested observations is about 380 KB; allow 5 MB).
 - Fixture tests from the anonymized captures (A12 body in, expected reply out).
+
+Done: the `POST` in `observationunits/+server.ts`, the matching in `write/resolve-units.ts` (pure), and
+`brapi/body.ts` (`readJsonBody`, counts bytes as they arrive, 413 over 5 MB, 400 for bad JSON). Choices
+beyond the bullets:
+
+- Coordinates are compared as text after trimming, with integers read as numbers (`"07"` is `7`).
+  Only units of this ARC are searched, so a `studyDbId` of another ARC's study matches nothing.
+- A field GridScore does not send gets BrAPI's empty default (`additionalInfo: {}`,
+  `externalReferences: []`), as in the mock replies GridScore accepted. Everything it sent is echoed.
+- Per-unit errors name the index, study and position, and say that MIRA does not create units.
+- adapter-node's `BODY_SIZE_LIMIT` (512 KB by default) applies before the handler sees the body, and
+  the B2 units body is 376 KB. Decided 2026-12-17: the Dockerfile and the chart
+  (`config.bodySizeLimit`) set it to `5M`, for every route.
+- Fixtures: `fixtures/gridscore/a12-units.json` (five exports) and `b2-units.json` (the same 24 plots
+  as `b2-export.json`), from `make-fixtures.py` with the same name mapping as the observation bodies.
+  `arc-access.test.ts` now also lists the `POST` handlers from the file system.
 
 ### W6. Batch planner (pure)
 

@@ -1,6 +1,7 @@
 /** Per-ARC access control (S2.4b) on every BrAPI handler, through the real `+server.ts` files against
- *  Postgres (DML-only role) and a stubbed PLANTdataHUB. The handler list comes from the file system,
- *  so a new endpoint that skips `resolveReadableArc` fails here without anyone remembering to add it. */
+ *  Postgres (DML-only role) and a stubbed PLANTdataHUB. The handler lists (GET, and the write handlers:
+ *  POST) come from the file system, so a new endpoint that skips `resolveReadableArc` fails here
+ *  without anyone remembering to add it. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiToken } from '$lib/server/api-token';
 import { resetArcAccessCache } from '$lib/server/arc-access';
@@ -29,8 +30,16 @@ vi.mock(
 	async () => (await import('$lib/server/test-support/env-mock')).envModule
 );
 
-const modules = import.meta.glob<{ GET: BrapiHandler }>('./**/+server.ts', { eager: true });
-const HANDLERS = Object.entries(modules).map(([file, m]) => [file, m.GET] as const);
+const modules = import.meta.glob<{ GET?: BrapiHandler; POST?: BrapiHandler }>('./**/+server.ts', {
+	eager: true
+});
+const HANDLERS = Object.entries(modules).flatMap(([file, m]) =>
+	m.GET ? [[file, m.GET] as const] : []
+);
+/** Write handlers: only an API token with the `write` scope reaches the access check (W3). */
+const WRITE_HANDLERS = Object.entries(modules).flatMap(([file, m]) =>
+	m.POST ? [[`POST ${file}`, m.POST] as const] : []
+);
 const NO_ID = '00000000-0000-4000-8000-000000000000';
 const PARAMS = { germplasmDbId: NO_ID, observationDbId: NO_ID, observationVariableDbId: NO_ID };
 
@@ -38,6 +47,7 @@ describe('every BrAPI handler is found', () => {
 	it('lists the handlers from the file system (a new endpoint is picked up automatically)', () => {
 		expect(HANDLERS.length).toBeGreaterThanOrEqual(7);
 		for (const [, handler] of HANDLERS) expect(typeof handler).toBe('function');
+		expect(WRITE_HANDLERS.map(([file]) => file)).toContain('POST ./observationunits/+server.ts');
 	});
 });
 
@@ -46,6 +56,7 @@ describe.skipIf(!hasTestDb)('BrAPI per-ARC access (stubbed PLANTdataHUB, real Po
 	let gitlab: GitlabStub;
 	let aliceToken: string;
 	let bobToken: string;
+	const writeTokens: Record<string, string> = {};
 	let errors: ReturnType<typeof vi.spyOn>;
 
 	beforeAll(async () => {
@@ -61,6 +72,8 @@ describe.skipIf(!hasTestDb)('BrAPI per-ARC access (stubbed PLANTdataHUB, real Po
 		await seedUser(t.db, 'nologin');
 		aliceToken = (await createApiToken('alice', 'a', 30)).token;
 		bobToken = (await createApiToken('bob', 'b', 30)).token;
+		for (const who of ['alice', 'bob', 'nologin'])
+			writeTokens[who] = (await createApiToken(who, 'w', 30, new Date(), { write: true })).token;
 	});
 	afterAll(async () => {
 		useTestDb(undefined);
@@ -142,6 +155,47 @@ describe.skipIf(!hasTestDb)('BrAPI per-ARC access (stubbed PLANTdataHUB, real Po
 			expect(Number(res.headers['retry-after'])).toBeGreaterThanOrEqual(1);
 			expect(res.body.metadata.status[0]).toMatchObject({ messageType: 'ERROR' });
 			expect(res.body).not.toHaveProperty('result');
+		});
+	});
+
+	describe.each(WRITE_HANDLERS)('%s', (_file, handler) => {
+		const write = (repo: string, who: 'alice' | 'bob' | 'nologin') =>
+			callBrapi(handler, {
+				repo,
+				params: PARAMS,
+				locals: anonymousLocals(),
+				headers: bearer(writeTokens[who]),
+				body: []
+			});
+
+		it('refuses a write token of a caller who cannot read the ARC with the answer for an unknown repo', async () => {
+			const denied = await write(REPOS.alpha, 'bob');
+			expect(denied.status).toBe(404);
+			expect(denied.body).not.toHaveProperty('result');
+			const unknown = await write('No/Such-Arc', 'bob');
+			expect(JSON.stringify({ ...denied, locals: undefined })).toBe(
+				JSON.stringify({ ...unknown, locals: undefined }).replaceAll('No/Such-Arc', REPOS.alpha)
+			);
+			expect((await write(REPOS.beta, 'alice')).status).toBe(404);
+		});
+
+		it('tells a caller with a dead login to sign in (403)', async () => {
+			const res = await write(REPOS.alpha, 'nologin');
+			expect(res.status).toBe(403);
+			expect(res.body.message).toMatch(/sign in to MIRA again/i);
+		});
+
+		it('returns 503 with Retry-After when PLANTdataHUB does not answer', async () => {
+			gitlab.failProjects(500);
+			const res = await write(REPOS.alpha, 'alice');
+			expect(res.status).toBe(503);
+			expect(Number(res.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+			expect(res.body).not.toHaveProperty('result');
+		});
+
+		it('lets a member with a write token past the access check', async () => {
+			const res = await write(REPOS.alpha, 'alice');
+			expect([401, 403, 404, 503]).not.toContain(res.status);
 		});
 	});
 

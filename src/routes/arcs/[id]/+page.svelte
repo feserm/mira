@@ -5,6 +5,7 @@
 	import PipelineSteps from '$lib/components/etl/PipelineSteps.svelte';
 	import JobStatus from '$lib/components/etl/JobStatus.svelte';
 	import ImportReport from '$lib/components/etl/ImportReport.svelte';
+	import WriteCredential from '$lib/components/write/WriteCredential.svelte';
 	import type { JobView } from '$lib/types/etl';
 	import IconX from '@tabler/icons-svelte-runes/icons/x';
 	import type { PageProps } from './$types';
@@ -154,6 +155,10 @@
 					GET /brapi/v2/serverinfo
 				</a>
 			{/if}
+
+			<div class="divider"></div>
+
+			<WriteCredential panel={data.writeBack} />
 
 			<div class="divider"></div>
 

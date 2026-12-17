@@ -5,6 +5,9 @@
  *
  *  The issuer is `https://gitlab.test`, which `stubGitlab` (gitlab-stub.ts) answers. */
 export const TEST_AUTH_SECRET = 'x'.repeat(40);
+/** `WRITE_CREDENTIAL_KEY` of the test config. Suites that need write-back switched off set
+ *  `envModule.config.writeBack = undefined` and restore it. */
+export const TEST_WRITE_CREDENTIAL_KEY = 'k'.repeat(40);
 
 export const envModule = {
 	config: {
@@ -14,6 +17,8 @@ export const envModule = {
 		db: { poolMax: 10 },
 		security: { cspMode: 'report-only', hstsMaxAgeSeconds: 15_552_000 },
 		brapiCorsOrigins: ['https://gridscore.hutton.ac.uk'],
+		writeBack: { credentialKey: TEST_WRITE_CREDENTIAL_KEY } as
+			{ credentialKey: string } | undefined,
 		proxy: { xffDepth: 1 },
 		// short, so the test of a hanging PLANTdataHUB is quick
 		http: { headersTimeoutSeconds: 1, totalTimeoutSeconds: 2 },

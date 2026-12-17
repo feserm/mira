@@ -22,9 +22,12 @@ import {
 	brapiJson,
 	brapiListResponse,
 	parseBrapiPagination,
-	hasMalformedDbId
+	hasMalformedDbId,
+	isDbId
 } from '$lib/server/brapi/response';
-import { authenticateBrapi } from '$lib/server/brapi/auth';
+import { authenticateBrapi, brapiError } from '$lib/server/brapi/auth';
+import { readJsonBody } from '$lib/server/brapi/body';
+import { postedStudyIds, resolveUnits } from '$lib/server/write/resolve-units';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async (event) => {
@@ -138,4 +141,48 @@ export const GET: RequestHandler = async (event) => {
 	}));
 
 	return brapiJson(brapiListResponse(data, page, pageSize, totalCount));
+};
+
+/**
+ * Resolve-only (docs/adr/0007-write-back-observations.md section 3): GridScore posts its units, with
+ * their observations nested and without unit IDs, before `POST /observations`. Each one is matched to
+ * the stored unit of its study at the same grid position and echoed with the server's
+ * `observationUnitDbId` and `observationUnitName` (`write/resolve-units.ts`). A unit that matches none
+ * or several is left out and named in `metadata.status`. Never creates or changes a unit.
+ */
+export const POST: RequestHandler = async (event) => {
+	await authenticateBrapi(event, { write: true });
+
+	const arcId = await resolveReadableArc(event);
+
+	const posted = await readJsonBody(event.request);
+	if (!Array.isArray(posted)) brapiError(400, 'The body must be a JSON array of observation units');
+
+	// Only this ARC's units of the posted studies; a study id of another ARC matches nothing.
+	const studyIds = postedStudyIds(posted).filter(isDbId);
+	const stored = studyIds.length
+		? await db
+				.select({
+					id: observationUnit.id,
+					name: observationUnit.observationUnitName,
+					studyId: observationUnit.studyId,
+					position: observationUnit.observationUnitPosition
+				})
+				.from(observationUnit)
+				.where(and(eq(observationUnit.arcId, arcId), inArray(observationUnit.studyId, studyIds)))
+		: [];
+
+	const { data, status } = resolveUnits(
+		posted,
+		stored.map((u) => ({
+			id: u.id,
+			name: u.name,
+			studyId: u.studyId,
+			positionX: u.position?.positionCoordinateX,
+			positionY: u.position?.positionCoordinateY
+		}))
+	);
+	const body = brapiListResponse(data, 0, Math.max(data.length, 1), data.length);
+	body.metadata.status = status;
+	return brapiJson(body);
 };

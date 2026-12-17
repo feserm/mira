@@ -92,6 +92,13 @@
       "when": 1797512494161,
       "tag": "0012_deterministic_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797517982459,
+      "tag": "0013_arc_write_credential",
+      "breakpoints": true
     }
   ]
 }

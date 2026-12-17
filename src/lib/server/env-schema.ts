@@ -37,6 +37,11 @@ export interface ServerConfig {
 	/** Browser apps on other sites that may call the BrAPI routes with an API token (`BRAPI_CORS_ORIGINS`;
 	 *  docs/security-headers.md section 5). Exact origins; empty: no CORS headers at all. */
 	brapiCorsOrigins: string[];
+	/** Writing observations back into ARCs (docs/adr/0007-write-back-observations.md). Undefined unless
+	 *  `WRITE_BACK_ENABLED=true`, which makes `WRITE_CREDENTIAL_KEY` required: the key that encrypts the
+	 *  per-ARC GitLab write credentials (`arc_write_credential`), never `BETTER_AUTH_SECRET` (rotating
+	 *  that signs everyone out, and must not also wipe every ARC's write access; docs/secret-rotation.md). */
+	writeBack?: { credentialKey: string };
 	/** Matomo instance that counts page views (`MATOMO_URL`, `MATOMO_SITE_ID`; src/lib/page-views.ts). Unset: none. */
 	matomo?: { url: string; siteId: string };
 	/** The proxies in front of the app. Also read by adapter-node (`XFF_DEPTH`), which this app never asks
@@ -238,6 +243,25 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 	if (matomoSiteId && !/^[1-9]\d*$/.test(matomoSiteId))
 		errors.push('MATOMO_SITE_ID must be a positive integer');
 
+	// Write-back is switched on explicitly rather than inferred from the key being set: a key dropped from a
+	// Secret by mistake must stop the app with this message, not quietly turn write-back off.
+	let writeBack: ServerConfig['writeBack'];
+	const writeBackRaw = get('WRITE_BACK_ENABLED').toLowerCase();
+	if (writeBackRaw === 'true') {
+		const credentialKey = get('WRITE_CREDENTIAL_KEY');
+		if (!credentialKey) {
+			errors.push('WRITE_CREDENTIAL_KEY is required when WRITE_BACK_ENABLED is true');
+		} else if (credentialKey.length < MIN_SECRET_LENGTH) {
+			errors.push(`WRITE_CREDENTIAL_KEY must be at least ${MIN_SECRET_LENGTH} characters`);
+		} else if (credentialKey === authSecret) {
+			errors.push('WRITE_CREDENTIAL_KEY must not be the same as BETTER_AUTH_SECRET');
+		} else {
+			writeBack = { credentialKey };
+		}
+	} else if (writeBackRaw && writeBackRaw !== 'false') {
+		errors.push('WRITE_BACK_ENABLED must be true or false');
+	}
+
 	const leaseSeconds = integer('ETL_LEASE_SECONDS', 10) ?? 60;
 
 	return {
@@ -257,6 +281,7 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 			db: { poolMax, idleTimeoutSeconds, connectTimeoutSeconds, ssl, prepare },
 			security: { cspMode, hstsMaxAgeSeconds },
 			brapiCorsOrigins,
+			writeBack,
 			matomo: matomoUrl && matomoSiteId ? { url: matomoUrl, siteId: matomoSiteId } : undefined,
 			proxy: { xffDepth },
 			http: { headersTimeoutSeconds, totalTimeoutSeconds },

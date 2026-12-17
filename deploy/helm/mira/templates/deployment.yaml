@@ -67,6 +67,11 @@ spec:
               valueFrom:
                 {{- include "mira.secretKeyRef" (dict "ref" .Values.secrets.metricsToken "path" "secrets.metricsToken") | nindent 16 }}
             {{- end }}
+            {{- if .Values.writeBack.enabled }}
+            - name: WRITE_CREDENTIAL_KEY
+              valueFrom:
+                {{- include "mira.secretKeyRef" (dict "ref" .Values.secrets.writeCredentialKey "path" "secrets.writeCredentialKey") | nindent 16 }}
+            {{- end }}
             {{- include "mira.dbCaEnv" . | nindent 12 }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

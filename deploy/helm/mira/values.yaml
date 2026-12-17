@@ -94,6 +94,11 @@ config:
   # terminationGracePeriodSeconds is derived from it.
   shutdownTimeout: 30
 
+  # adapter-node's limit on a request body (BODY_SIZE_LIMIT), applied before any handler. 5M matches the
+  # BrAPI write routes' own limit (src/lib/server/brapi/body.ts): GridScore posts ~380 KB for a 224-plot
+  # trial. It applies to every route; the write routes and the CSP report endpoint check their own size.
+  bodySizeLimit: 5M
+
   proxy:
     protocolHeader: x-forwarded-proto
     hostHeader: x-forwarded-host
@@ -127,6 +132,19 @@ secrets:
   metricsToken:
     name: ''
     key: METRICS_TOKEN
+  # Required when writeBack.enabled. At least 32 characters, not BETTER_AUTH_SECRET. Encrypts the GitLab
+  # service-account tokens ARC Maintainers store in MIRA; rotating it means every ARC's token must be
+  # stored again (docs/secret-rotation.md). The web pods read it.
+  #   kubectl -n mira create secret generic mira-write-credential --from-literal=WRITE_CREDENTIAL_KEY="$(openssl rand -base64 48)"
+  writeCredentialKey:
+    name: ''
+    key: WRITE_CREDENTIAL_KEY
+
+# --- Write-back (ADR 0007) -----------------------------------------------------------------------
+writeBack:
+  # Lets ARC Maintainers store a write credential on the ARC page (WRITE_BACK_ENABLED). Needs
+  # secrets.writeCredentialKey.
+  enabled: false
 
 # --- Migrations ----------------------------------------------------------------------------------
 migration:

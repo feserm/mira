@@ -114,7 +114,9 @@ The default is that only Maintainers may push to `main`. The service account mus
 2. **The service account is a Developer and the ARC owner sets "Allowed to push" for Developers.** Least privilege for MIRA, but it also opens `main` to every human Developer of that ARC.
 3. _(Later, opt-in)_ commit to an ingest branch and open a merge request for curated ARCs. Data is not readable before the merge, which breaks write-then-read, so it is not v1.
 
-MIRA reads the project's protected-branch rules and the account's role (a Developer may read both) and shows **"write-back ready" or the exact fix on the ARC page**. A write that would be rejected returns a 403 with the same explanation, and **no commit is attempted**. Where push is "No one" or "Administrators", write-back is impossible and MIRA says so.
+MIRA asks GitLab whether the account may push (`can_push` of `GET /projects/:id/repository/branches/:default`, called with the account's own token) and reads its role, and shows **"write-back ready" or the exact fix on the ARC page**. A write that would be rejected returns a 403 with the same explanation, and **no commit is attempted**. Where push is "No one" or "Administrators", write-back is impossible and MIRA says so.
+
+_Amended 2026-12-17 (W4 spike): that a Developer may read the protected-branch rules could not be confirmed (no Developer token; GitLab's source does not say). Readiness therefore never reads them: `can_push` already accounts for the role and the rules. The instance reports `19.6.1-ee` on the free plan, not the community edition; push rules are still role-only there._
 
 ### 10. CORS
 

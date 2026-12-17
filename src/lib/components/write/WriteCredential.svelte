@@ -1,0 +1,137 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import type { WriteBackPanel } from '$lib/types/write-back';
+
+	let { panel }: { panel: WriteBackPanel } = $props();
+
+	let submitting = $state(false);
+	let confirmRemove = $state(false);
+
+	let bot = $derived(
+		panel.credential ? (panel.credential.botName ?? panel.credential.botUsername) : null
+	);
+
+	function formatDate(iso: string) {
+		return new Date(iso).toLocaleDateString(undefined, {
+			year: 'numeric',
+			month: 'short',
+			day: 'numeric'
+		});
+	}
+
+	/** Clears the token field after every answer, also a refused one: it is never kept on the page. */
+	const submit: SubmitFunction = () => {
+		submitting = true;
+		return async ({ formElement, update }) => {
+			await update();
+			formElement.reset();
+			submitting = false;
+			confirmRemove = false;
+		};
+	};
+</script>
+
+<section aria-labelledby="write-back-heading">
+	<div class="flex flex-wrap items-start justify-between gap-2">
+		<div class="min-w-0">
+			<h2 id="write-back-heading" class="font-medium">Write-back</h2>
+			<p class="mt-1 text-xs text-base-content/50">
+				Lets GridScore and other BrAPI clients write observations into this ARC, committed by a
+				service account of the project.
+			</p>
+		</div>
+		{#if panel.enabled && panel.imported}
+			{#if panel.state === 'ready'}
+				<span class="badge badge-success">Ready</span>
+			{:else if panel.state === 'unavailable'}
+				<span class="badge badge-warning">Not checked</span>
+			{:else}
+				<span class="badge badge-ghost">Not ready</span>
+			{/if}
+		{/if}
+	</div>
+
+	{#if !panel.enabled}
+		<p class="mt-2 text-sm text-base-content/70">
+			Writing into ARCs is not switched on for this MIRA server.
+		</p>
+	{:else if !panel.imported}
+		<p class="mt-2 text-sm text-base-content/70">
+			Import this ARC once before setting up write-back.
+		</p>
+	{:else}
+		{#if bot && panel.credential}
+			<p class="mt-2 text-sm">
+				Commits as <span class="font-medium">{bot}</span>; the token is valid until
+				{formatDate(panel.credential.expiresAt)}{#if panel.expiresInDays !== null}
+					({panel.expiresInDays} days){/if}.
+				{#if panel.branch}Pushes to <code>{panel.branch}</code>.{/if}
+			</p>
+		{/if}
+		{#if panel.warning}
+			<p class="mt-2 text-sm text-warning">{panel.warning}</p>
+		{/if}
+		{#if panel.message}
+			<div class="mt-2 text-sm">
+				<p class={panel.state === 'unavailable' ? 'text-warning' : 'text-error'}>
+					{panel.message}
+				</p>
+				{#if panel.fix}
+					<p class="mt-1"><span class="font-medium">Fix:</span> {panel.fix}</p>
+				{/if}
+			</div>
+		{/if}
+
+		{#if panel.canManage}
+			<form
+				method="POST"
+				action="?/storeWriteCredential"
+				class="mt-3 flex flex-wrap items-end gap-2"
+				use:enhance={submit}
+			>
+				<label class="form-control min-w-64 flex-1">
+					<span class="label-text text-xs">
+						{bot ? 'Replace the token' : 'Access token of the project service account (scope api)'}
+					</span>
+					<input
+						type="password"
+						name="token"
+						required
+						maxlength="255"
+						autocomplete="off"
+						spellcheck="false"
+						class="input-bordered input w-full input-sm"
+					/>
+				</label>
+				<button type="submit" class="btn btn-primary btn-sm" disabled={submitting}>
+					{bot ? 'Replace' : 'Store'}
+				</button>
+			</form>
+			{#if bot}
+				<form method="POST" action="?/removeWriteCredential" class="mt-2" use:enhance={submit}>
+					{#if confirmRemove}
+						<span class="text-sm">MIRA will no longer be able to write into this ARC.</span>
+						<button type="submit" class="btn btn-error btn-xs" disabled={submitting}>Remove</button>
+						<button
+							type="button"
+							class="btn btn-ghost btn-xs"
+							onclick={() => (confirmRemove = false)}>Cancel</button
+						>
+					{:else}
+						<button
+							type="button"
+							class="btn btn-ghost btn-xs"
+							onclick={() => (confirmRemove = true)}
+						>
+							Remove the write credential
+						</button>
+					{/if}
+				</form>
+			{/if}
+			<p class="mt-2 text-xs text-base-content/50">
+				Stored encrypted and never shown again. Only Maintainers of this ARC can change it.
+			</p>
+		{/if}
+	{/if}
+</section>
