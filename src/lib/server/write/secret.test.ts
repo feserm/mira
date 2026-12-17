@@ -1,7 +1,13 @@
 import { inspect } from 'node:util';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { expiryOf } from './gitlab-checks';
 import { decryptSecret, encryptSecret, Secret } from './secret';
+
+// gitlab-checks reads the validated env at import time; CI has no .env
+vi.mock(
+	'$lib/server/env',
+	async () => (await import('$lib/server/test-support/env-mock')).envModule
+);
 
 const KEY = 'k'.repeat(40);
 
