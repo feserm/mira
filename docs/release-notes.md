@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased
+
+### Breaking
+
+**DbIds become deterministic and change once.** Every DbId MIRA serves (trials, studies, germplasm, observation units, observations, variables and the rest) is now a version 5 UUID derived from the ARC, the table and the row's identifier in the ARC. It stays the same across re-imports and in any MIRA instance that imports the same ARC, which is what lets `POST /observations` answer with the `observationDbId` a later `GET` serves.
+
+- **Every DbId changes once.** Stored DbIds from an earlier version no longer resolve.
+- **BrAPI data is empty until the rebuild finishes.** Migration `0012_deterministic_ids` empties the BrAPI tables and queues one transform job per ARC whose Extract succeeded, as `0010` did. The worker rebuilds every ARC from its staged RO-Crate without calling PLANTdataHUB. Until an ARC's job has run, its endpoints return empty lists.
+- **Stop the worker before upgrading** (scale the worker Deployment to 0, then `helm upgrade`). A worker of the previous version that is still running after the migration may claim a queued job and load random ids, which every later import then keeps. The migration stops jobs that are running when it runs, but not ones claimed afterwards. If it happened anyway, run the migration's step again by hand (empty the BrAPI tables and queue a transform job per ARC).
+
 ## 0.2.0 (2026-12-16)
 
 ### Breaking

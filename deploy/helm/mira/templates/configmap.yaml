@@ -17,6 +17,7 @@ data:
   {{- end }}
   CSP_MODE: {{ .Values.security.csp.mode | quote }}
   HSTS_MAX_AGE: {{ .Values.security.hsts.maxAge | int | quote }}
+  BRAPI_CORS_ORIGINS: {{ required "security.cors.brapiOrigins is required (an origin list, or none)" .Values.security.cors.brapiOrigins | quote }}
   SHUTDOWN_TIMEOUT: {{ .Values.config.shutdownTimeout | quote }}
   {{- with .Values.config.db.poolMax }}
   DB_POOL_MAX: {{ . | quote }}

@@ -18,6 +18,7 @@
 	const format = (d: Date | null) => (d ? d.toLocaleString() : '–');
 	const choiceLabel = (days: number | null) => (days === null ? 'Never expires' : `${days} days`);
 	const statusClass = { active: 'badge-success', expired: 'badge-warning', revoked: 'badge-error' };
+	const scopeLabel = (scopes: string[]) => (scopes.includes('write') ? 'read, write' : 'read');
 </script>
 
 <svelte:head><title>API tokens · Mira</title></svelte:head>
@@ -26,8 +27,8 @@
 	<h1 class="mb-2 text-2xl font-bold">API tokens</h1>
 	<p class="mb-6 text-base-content/70">
 		A token lets a script or another BrAPI client read the data you may read. Send it as
-		<code>Authorization: Bearer &lt;token&gt;</code>. Tokens are read-only, can be revoked at any
-		time, and are shown only once.
+		<code>Authorization: Bearer &lt;token&gt;</code>. Tokens are read-only unless you allow them to
+		write observations, can be revoked at any time, and are shown only once.
 	</p>
 
 	{#if data.login === 'sign-in-again'}
@@ -50,7 +51,8 @@
 		<div class="mb-6 alert alert-vertical alert-success sm:alert-horizontal" role="status">
 			<div class="w-full min-w-0">
 				<p class="font-semibold">
-					Token “{form.created.name}” created. Copy it now: it is not shown again.
+					Token “{form.created.name}” ({scopeLabel(form.created.scopes)}) created. Copy it now: it
+					is not shown again.
 				</p>
 				<div class="mt-2 flex items-center gap-2">
 					<code class="min-w-0 flex-1 rounded bg-base-100 px-2 py-1 break-all text-base-content"
@@ -96,6 +98,10 @@
 				{/each}
 			</select>
 		</label>
+		<label class="label cursor-pointer gap-2 sm:mb-2">
+			<input type="checkbox" name="write" class="checkbox" />
+			<span class="label-text">Can write observations into ARCs</span>
+		</label>
 		<button class="btn btn-primary">Create token</button>
 	</form>
 	{#if form && 'error' in form && form.error}
@@ -112,6 +118,7 @@
 					<tr>
 						<th>Name</th>
 						<th>Token</th>
+						<th>Scope</th>
 						<th>Created</th>
 						<th>Expires</th>
 						<th>Last used</th>
@@ -124,6 +131,7 @@
 						<tr>
 							<td>{token.name}</td>
 							<td><code>{token.prefix}…</code></td>
+							<td>{scopeLabel(token.scopes)}</td>
 							<td>{format(token.createdAt)}</td>
 							<td>{token.expiresAt ? format(token.expiresAt) : 'never'}</td>
 							<td>{format(token.lastUsedAt)}</td>

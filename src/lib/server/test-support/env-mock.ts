@@ -13,6 +13,7 @@ export const envModule = {
 		adminEmails: [],
 		db: { poolMax: 10 },
 		security: { cspMode: 'report-only', hstsMaxAgeSeconds: 15_552_000 },
+		brapiCorsOrigins: ['https://gridscore.hutton.ac.uk'],
 		proxy: { xffDepth: 1 },
 		// short, so the test of a hanging PLANTdataHUB is quick
 		http: { headersTimeoutSeconds: 1, totalTimeoutSeconds: 2 },

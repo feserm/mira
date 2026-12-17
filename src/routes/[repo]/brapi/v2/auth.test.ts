@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { eq } from 'drizzle-orm';
 import { apiToken } from '$lib/server/db/schema';
 import { createApiToken, revokeApiToken } from '$lib/server/api-token';
-import { TOKEN_RATE_LIMIT } from '$lib/server/brapi/auth';
+import { authenticateBrapi, TOKEN_RATE_LIMIT } from '$lib/server/brapi/auth';
 import { brapiAuthFailures, tokenRateLimitHits } from '$lib/server/metrics';
 import { REPOS, seedBrapiFixture } from '$lib/server/test-support/brapi-fixture';
 import {
@@ -219,5 +219,65 @@ describe.skipIf(!hasTestDb)('BrAPI authentication (real Postgres, DML-only role)
 		expect((await trials({ locals: anonymousLocals(), headers: bearer(quiet) })).status).toBe(200);
 		// the session cookie is not subject to the token limit
 		expect((await trials({ locals: authenticatedLocals(t.userId) })).status).toBe(200);
+	});
+
+	describe('the write check (W5 and W8 call authenticateBrapi with { write: true })', () => {
+		// No write route exists yet: a stand-in handler that does what one will do first.
+		const writeRoute: BrapiHandler = async (event) => {
+			await authenticateBrapi(event, { write: true });
+			return Response.json({ wrote: true });
+		};
+		const write = (opts: Omit<Parameters<typeof callBrapi>[1], 'repo'>) =>
+			callBrapi(writeRoute, { repo: REPOS.alpha, ...opts });
+
+		it('lets a token with the write scope through', async () => {
+			const { token, info } = await createApiToken(t.userId, 'gridscore', 30, new Date(), {
+				write: true
+			});
+			expect(info.scopes).toEqual(['read', 'write']);
+			const res = await write({ locals: anonymousLocals(), headers: bearer(token) });
+			expect(res.status).toBe(200);
+			expect(res.locals.authMethod).toBe('token');
+			expect(res.locals.user?.id).toBe(t.userId);
+		});
+
+		it('refuses a read token with a 403 in the BrAPI envelope, naming the missing scope', async () => {
+			const token = await newToken();
+			const res = await write({ locals: anonymousLocals(), headers: bearer(token) });
+			expect(res.status).toBe(403);
+			expect(res.headers['www-authenticate']).toBe(
+				'Bearer error="insufficient_scope", scope="write"'
+			);
+			expect(res.body.metadata.status).toEqual([
+				{ message: expect.stringContaining('cannot write'), messageType: 'ERROR' }
+			]);
+			expect(res.body).not.toHaveProperty('result');
+			expect(JSON.stringify(res.body)).not.toContain(token);
+			// still known as the caller, for the request log
+			expect(res.locals.authMethod).toBe('token');
+		});
+
+		it('refuses a session cookie with a 403, even for the owner of a write token', async () => {
+			await createApiToken(t.userId, 'unused writer', 30, new Date(), { write: true });
+			const res = await write({ locals: authenticatedLocals(t.userId) });
+			expect(res.status).toBe(403);
+			expect(res.body.metadata.status[0]).toMatchObject({ messageType: 'ERROR' });
+			expect(res.locals.authMethod).toBe('session');
+		});
+
+		it('is still a 401 for anonymous callers and bad tokens', async () => {
+			expect((await write({ locals: anonymousLocals() })).status).toBe(401);
+			expect(
+				(await write({ locals: anonymousLocals(), headers: bearer('mira_' + 'x'.repeat(43)) }))
+					.status
+			).toBe(401);
+		});
+
+		it('leaves read routes open to both kinds of token', async () => {
+			const { token } = await createApiToken(t.userId, 'w', 30, new Date(), { write: true });
+			expect((await trials({ locals: anonymousLocals(), headers: bearer(token) })).status).toBe(
+				200
+			);
+		});
 	});
 });

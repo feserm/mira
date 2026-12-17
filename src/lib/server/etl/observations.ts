@@ -19,6 +19,10 @@
  *      exactly one candidate and every such row of the file leaves out the same segment (real ARCs
  *      name samples "ZEA 851-2016-2-1" while the data file says "ZEA 851-2-1").
  * Rows that match nothing are skipped and reported, never guessed.
+ *
+ * When a row was collected: the date column may hold a date or a full ISO datetime (see
+ * `parseObservationDate`). Who collected it: the `Performer` of the process that links the row's
+ * sample to the file (`SampleLink.collector`); rows without one have no collector.
  */
 import { createHash } from 'node:crypto';
 import type {
@@ -29,7 +33,7 @@ import type {
 	NewTrait
 } from '$lib/types/brapi/phenotyping';
 import type { DataFileReport, ImportReport, SkippedRows } from '$lib/types/etl';
-import type { DataFileRef, DatamapColumn } from './datamap';
+import type { DataFileRef, DatamapColumn, SampleLink } from './datamap';
 import { readTable, UnsupportedFormatError } from './tabular';
 
 /** A data file as Extract staged it. */
@@ -187,12 +191,40 @@ function normalizeValue(raw: string, scale: ScaleSpec): ValueResult {
 	return { value: trimmed };
 }
 
-/** ISO dates (optionally with a time) and day-first dotted dates (27.04.16, 27.04.2016). */
+/**
+ * What a date column may hold, as an instant (UTC):
+ *   - an ISO date, "2016-04-27" (midnight UTC),
+ *   - an ISO datetime, "2016-04-27T10:30:00Z", "2026-12-17T11:36:12+0100", "...+01:00", "...+01",
+ *     fractions of a second allowed, a space instead of the "T" allowed. The offset is applied, so
+ *     "T11:36:12+0100" is 10:36:12 UTC. GridScore writes the offset without a colon.
+ *   - a datetime **without** an offset is read as UTC, never as the server's local time (which
+ *     would make an import depend on where it runs),
+ *   - day-first dotted dates (27.04.16, 27.04.2016).
+ * Anything else, and impossible values (month 13, 25:00, an offset beyond +-14:00), is undefined.
+ */
 export function parseObservationDate(raw: string): Date | undefined {
 	const value = raw.trim();
-	if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
-		const date = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
-		return Number.isNaN(date.getTime()) ? undefined : date;
+	const iso = value.match(
+		/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?)?$/i
+	);
+	if (iso) {
+		const [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
+		const [hour, minute, second] = [Number(iso[4] ?? 0), Number(iso[5] ?? 0), Number(iso[6] ?? 0)];
+		const millis = iso[7] ? Math.floor(Number(`0.${iso[7]}`) * 1000) : 0;
+		let offsetMinutes = 0;
+		const zone = iso[8];
+		if (zone && zone.toUpperCase() !== 'Z') {
+			const digits = zone.slice(1).replace(':', '');
+			const hours = Number(digits.slice(0, 2));
+			const minutes = Number(digits.slice(2) || 0);
+			if (hours > 14 || minutes > 59) return undefined;
+			offsetMinutes = (zone[0] === '-' ? -1 : 1) * (hours * 60 + minutes);
+		}
+		if (hour > 23 || minute > 59 || second > 59) return undefined;
+		const local = Date.UTC(year, month - 1, day, hour, minute, second, millis);
+		const check = new Date(local);
+		if (check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return undefined;
+		return new Date(local - offsetMinutes * 60_000);
 	}
 	const dotted = value.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/);
 	if (!dotted) return undefined;
@@ -327,8 +359,8 @@ function buildVariables(arcId: number, columns: VariableColumn[], warnings: stri
 /* --- rows -> observation units ------------------------------------------------------------ */
 
 type Match =
-	| { sample: string; by: 'rowSelector' | 'sampleName' }
-	| { sample: string; by: 'sampleNameWithoutToken'; token: string }
+	| { sample: string; by: 'rowSelector' | 'sampleName'; collector?: string }
+	| { sample: string; by: 'sampleNameWithoutToken'; token: string; collector?: string }
 	| { skip: string };
 
 function withoutOneSegment(name: string): { key: string; token: string }[] {
@@ -345,12 +377,18 @@ function matchRows(
 	dataRows: string[][],
 	sampleIndex: number | undefined
 ): { matches: Match[]; droppedToken?: string } {
-	const bySelector = new Map<number, string>();
+	const bySelector = new Map<number, SampleLink>();
+	// The collector of a sample that is linked to the whole file (rows found by name).
+	const wholeFile = new Map<string, string | undefined>();
 	for (const link of file.samples) {
-		if (!link.rows) continue;
-		for (let row = link.rows.from; row <= link.rows.to; row++) bySelector.set(row, link.sampleName);
+		if (!link.rows) {
+			if (!wholeFile.get(link.sampleName)) wholeFile.set(link.sampleName, link.collector);
+			continue;
+		}
+		for (let row = link.rows.from; row <= link.rows.to; row++) bySelector.set(row, link);
 	}
 	const candidates = new Set(file.samples.map((link) => link.sampleName));
+	const collectorOf = (sample: string) => wholeFile.get(sample) ?? undefined;
 	const withoutToken = new Map<string, { sample: string; token: string }[]>();
 	for (const sample of candidates) {
 		for (const { key, token } of withoutOneSegment(sample)) {
@@ -361,15 +399,24 @@ function matchRows(
 	const matches: Match[] = dataRows.map((cells, i) => {
 		// RFC 7111 rows count the header as row 1.
 		const selected = bySelector.get(i + 2);
-		if (selected) return { sample: selected, by: 'rowSelector' };
+		if (selected) {
+			return { sample: selected.sampleName, by: 'rowSelector', collector: selected.collector };
+		}
 		if (sampleIndex === undefined) {
 			return { skip: 'no row selector in the RO-Crate and no sample-name column in the file' };
 		}
 		const name = (cells[sampleIndex] ?? '').trim();
 		if (!name) return { skip: 'empty sample name' };
-		if (candidates.has(name)) return { sample: name, by: 'sampleName' };
+		if (candidates.has(name))
+			return { sample: name, by: 'sampleName', collector: collectorOf(name) };
 		const found = withoutToken.get(name) ?? [];
-		if (found.length === 1) return { ...found[0], by: 'sampleNameWithoutToken' };
+		if (found.length === 1) {
+			return {
+				...found[0],
+				by: 'sampleNameWithoutToken',
+				collector: collectorOf(found[0].sample)
+			};
+		}
 		if (found.length > 1) return { skip: 'sample name matches several samples of the assay' };
 		return { skip: 'sample name is not a sample of this assay' };
 	});
@@ -431,6 +478,27 @@ function readStaged(
 		report.error = e.message;
 		return undefined;
 	}
+}
+
+/**
+ * The sourceId of one observation: `path|sample|variable|instant`, the data file's path, the
+ * observation unit's sample name (its sourceId), the variable's sourceId, and the instant as a UTC
+ * ISO string (`Date.toISOString()`, milliseconds included). A row whose date cannot be read keeps
+ * the raw cell, and a row without a date `row <n>`, in place of the instant.
+ *
+ * **Frozen** (docs/adr/0007-write-back-observations.md, section 11): it feeds the observation's
+ * deterministic DbId (src/lib/server/brapi/ids.ts), which the write path hands to clients before the
+ * row is imported. Any change gives every observation a new observationDbId. observations.test.ts
+ * fails when it changes.
+ */
+export function observationSourceId(
+	path: string,
+	sample: string,
+	variableSourceId: string,
+	instant: Date | string
+): string {
+	const key = instant instanceof Date ? instant.toISOString() : instant;
+	return `${path}|${sample}|${variableSourceId}|${key}`;
 }
 
 /**
@@ -553,7 +621,7 @@ export function buildObservations(
 			const rawDate = dateColumn ? (cells[dateColumn.col - 1] ?? '').trim() : '';
 			const timestamp = rawDate ? parseObservationDate(rawDate) : undefined;
 			if (rawDate && !timestamp) unparsedDates++;
-			const dateKey = timestamp ? timestamp.toISOString() : rawDate || `row ${rowNumber}`;
+			const dateKey = timestamp ?? (rawDate || `row ${rowNumber}`);
 
 			for (const vc of columns) {
 				const scale = specByScaleId.get(vc.scale.sourceId)!;
@@ -569,7 +637,12 @@ export function buildObservations(
 					invalid.set(key, entry);
 					continue;
 				}
-				const sourceId = `${file.path}|${match.sample}|${vc.variableSourceId}|${dateKey}`;
+				const sourceId = observationSourceId(
+					file.path,
+					match.sample,
+					vc.variableSourceId!,
+					dateKey
+				);
 				if (seen.has(sourceId)) {
 					duplicates++;
 					continue;
@@ -581,6 +654,7 @@ export function buildObservations(
 					observationUnitSourceId: match.sample,
 					observationVariableSourceId: vc.variableSourceId!,
 					observationTimestamp: timestamp,
+					collector: match.collector ?? null,
 					value: result.value,
 					additionalInfo: { sourceFile: file.path, sourceRow: rowNumber }
 				});

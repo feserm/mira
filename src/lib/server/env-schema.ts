@@ -34,6 +34,9 @@ export interface ServerConfig {
 		/** `Strict-Transport-Security` max-age in seconds; 0 sends no header. Only sent when ORIGIN is https. */
 		hstsMaxAgeSeconds: number;
 	};
+	/** Browser apps on other sites that may call the BrAPI routes with an API token (`BRAPI_CORS_ORIGINS`;
+	 *  docs/security-headers.md section 5). Exact origins; empty: no CORS headers at all. */
+	brapiCorsOrigins: string[];
 	/** Matomo instance that counts page views (`MATOMO_URL`, `MATOMO_SITE_ID`; src/lib/page-views.ts). Unset: none. */
 	matomo?: { url: string; siteId: string };
 	/** The proxies in front of the app. Also read by adapter-node (`XFF_DEPTH`), which this app never asks
@@ -72,6 +75,8 @@ const DEFAULT_POOL_MAX = 10;
 const DEFAULT_SCOPES = 'openid profile email';
 const SSL_MODES: readonly DbSsl[] = ['require', 'allow', 'prefer', 'verify-full'];
 const CSP_MODES: readonly CspMode[] = ['enforce', 'report-only', 'off'];
+/** GridScore (ADR 0007 section 10), the one browser client write-back is built for. */
+export const DEFAULT_BRAPI_CORS_ORIGINS = ['https://gridscore.hutton.ac.uk'];
 // 180 days. Long enough to matter, short enough that a TLS mistake does not lock people out for a year.
 const DEFAULT_HSTS_MAX_AGE = 15_552_000;
 
@@ -197,6 +202,30 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 	const hstsMaxAgeSeconds = integer('HSTS_MAX_AGE', 0) ?? DEFAULT_HSTS_MAX_AGE;
 	const xffDepth = integer('XFF_DEPTH', 1);
 
+	// Exact origins only: a pattern or a wildcard would let any page on a matching host act with a token
+	// that page holds, and `null` (sandboxed frames, file://) is no origin at all. `none` turns CORS off.
+	let brapiCorsOrigins = DEFAULT_BRAPI_CORS_ORIGINS;
+	const corsRaw = get('BRAPI_CORS_ORIGINS');
+	if (corsRaw.toLowerCase() === 'none') {
+		brapiCorsOrigins = [];
+	} else if (corsRaw) {
+		brapiCorsOrigins = corsRaw
+			.split(',')
+			.map((o) => o.trim())
+			.filter(Boolean);
+		const nodeEnv = get('NODE_ENV');
+		const relaxed = nodeEnv === 'development' || nodeEnv === 'test';
+		const bad = brapiCorsOrigins.filter((o) => {
+			const url = parseUrl(o);
+			if (!url || url.origin !== o || o.includes('*')) return true; // also a path, a trailing slash, upper case
+			return url.protocol !== 'https:' && !(relaxed && url.protocol === 'http:');
+		});
+		if (bad.length > 0 || brapiCorsOrigins.length === 0)
+			errors.push(
+				'BRAPI_CORS_ORIGINS must be none, or a comma separated list of exact origins, https://host[:port] in lower case with no path or trailing slash (http only when NODE_ENV is development or test)'
+			);
+	}
+
 	const matomoUrl = get('MATOMO_URL');
 	const matomoSiteId = get('MATOMO_SITE_ID');
 	if (Boolean(matomoUrl) !== Boolean(matomoSiteId))
@@ -227,6 +256,7 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 			},
 			db: { poolMax, idleTimeoutSeconds, connectTimeoutSeconds, ssl, prepare },
 			security: { cspMode, hstsMaxAgeSeconds },
+			brapiCorsOrigins,
 			matomo: matomoUrl && matomoSiteId ? { url: matomoUrl, siteId: matomoSiteId } : undefined,
 			proxy: { xffDepth },
 			http: { headersTimeoutSeconds, totalTimeoutSeconds },

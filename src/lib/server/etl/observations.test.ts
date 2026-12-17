@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { transformRoCrate } from './transform';
-import { compactTerm, parseObservationDate } from './observations';
+import { compactTerm, observationSourceId, parseObservationDate } from './observations';
 import { parseDelimited, readTable, UnsupportedFormatError } from './tabular';
 import { readDataFiles } from './datamap';
 import { arcSpec, roCrate, type MaterialSpec } from '$lib/server/test-support/arc-fixtures';
@@ -67,12 +67,35 @@ describe('parseObservationDate', () => {
 		['27.04.16', '2016-04-27T00:00:00.000Z'],
 		['1.9.2016', '2016-09-01T00:00:00.000Z'],
 		['2016-04-27', '2016-04-27T00:00:00.000Z'],
-		['2016-04-27T10:30:00Z', '2016-04-27T10:30:00.000Z']
+		['2016-04-27T10:30:00Z', '2016-04-27T10:30:00.000Z'],
+		// GridScore: local time, offset without a colon. The offset is applied.
+		['2026-12-17T11:36:12+0100', '2026-12-17T10:36:12.000Z'],
+		['2020-06-13T02:00:00+0200', '2020-06-13T00:00:00.000Z'],
+		['2026-12-17T11:36:12+01:00', '2026-12-17T10:36:12.000Z'],
+		['2026-12-17T11:36:12+01', '2026-12-17T10:36:12.000Z'],
+		['2026-12-17T05:00:00-0530', '2026-12-17T10:30:00.000Z'],
+		['2026-12-17 11:36:12+0100', '2026-12-17T10:36:12.000Z'],
+		['2026-12-17T11:36:12.250Z', '2026-12-17T11:36:12.250Z'],
+		['2026-12-17T11:36Z', '2026-12-17T11:36:00.000Z'],
+		// No offset: UTC, never the server's local time.
+		['2026-12-17T11:36:12', '2026-12-17T11:36:12.000Z'],
+		// An offset can cross midnight.
+		['2026-12-18T00:30:00+0200', '2026-12-17T22:30:00.000Z']
 	])('reads %s', (raw, iso) => {
 		expect(parseObservationDate(raw)?.toISOString()).toBe(iso);
 	});
 
-	it.each(['31.02.16', '04/27/2016', 'spring'])('rejects %s', (raw) => {
+	it.each([
+		'31.02.16',
+		'04/27/2016',
+		'spring',
+		'2026-13-01',
+		'2026-02-30T10:00:00Z',
+		'2026-12-17T25:00:00Z',
+		'2026-12-17T11:36:12+1500',
+		'2026-12-17T11:36:12+0160',
+		'2026-12-17T11:36:12 and more'
+	])('rejects %s', (raw) => {
 		expect(parseObservationDate(raw)).toBeUndefined();
 	});
 });
@@ -350,5 +373,187 @@ describe('transformRoCrate: observations from the datamap', () => {
 			'not found on branch main',
 			expect.stringContaining('not supported yet')
 		]);
+	});
+	it('reads a full datetime from the date column, so two sessions on one day are two observations', async () => {
+		const { crate, dataFiles } = crateWith(
+			[material('P-1')],
+			[
+				{
+					columns: [DATE_COLUMN, SAMPLE_COLUMN, PLANT_HEIGHT_COLUMN],
+					rows: [
+						['2026-12-17T11:36:12+0100', 'P-1', '10'],
+						['2026-12-17T13:01:10+0100', 'P-1', '12'],
+						['2026-12-17', 'P-1', '9']
+					],
+					samples: [{ name: 'P-1' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+		expect(r.observations.map((o) => [o.observationTimestamp?.toISOString(), o.value])).toEqual([
+			['2026-12-17T10:36:12.000Z', '10'],
+			['2026-12-17T12:01:10.000Z', '12'],
+			['2026-12-17T00:00:00.000Z', '9']
+		]);
+		// The key carries the instant, in UTC, so it does not depend on how the offset was written.
+		expect(new Set(r.observations.map((o) => o.sourceId)).size).toBe(3);
+		expect(r.observations[0].sourceId).toBe(
+			`${PATH}|P-1|${r.observationVariables[0].sourceId}|2026-12-17T10:36:12.000Z`
+		);
+		expect(r.report.dataFiles[0].warnings).toEqual([]);
+	});
+
+	// FROZEN. The observation sourceId feeds the observation's deterministic DbId
+	// (src/lib/server/brapi/ids.ts): the write path hands that id to clients before the row is
+	// imported, so a change here gives every observation a new observationDbId. Do not update these
+	// strings to make the test pass; change the format only with a plan for the ids clients hold
+	// (docs/adr/0007-write-back-observations.md, section 11).
+	it('keeps the observation sourceId format path|sample|variable|instant (frozen: it feeds the DbIds)', async () => {
+		expect(
+			observationSourceId(
+				'assays/a/dataset/d.csv',
+				'P-1',
+				'variable:x|scale:Numerical::cm',
+				new Date('2026-12-17T11:36:12+0100')
+			)
+		).toBe('assays/a/dataset/d.csv|P-1|variable:x|scale:Numerical::cm|2026-12-17T10:36:12.000Z');
+		expect(observationSourceId('p', 's', 'v', 'row 4')).toBe('p|s|v|row 4');
+
+		const { crate, dataFiles } = crateWith(
+			[material('P-1')],
+			[
+				{
+					columns: [DATE_COLUMN, SAMPLE_COLUMN, PLANT_HEIGHT_COLUMN],
+					rows: [
+						['2026-12-17T11:36:12+0100', 'P-1', '10'],
+						['2026-12-17', 'P-1', '9'],
+						['', 'P-1', '8']
+					],
+					samples: [{ name: 'P-1' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+		expect(r.observations.map((o) => o.sourceId)).toEqual([
+			'assays/pheno/dataset/data.txt|P-1|variable:plant height|scale:Numerical::centimeter|2026-12-17T10:36:12.000Z',
+			'assays/pheno/dataset/data.txt|P-1|variable:plant height|scale:Numerical::centimeter|2026-12-17T00:00:00.000Z',
+			'assays/pheno/dataset/data.txt|P-1|variable:plant height|scale:Numerical::centimeter|row 4'
+		]);
+	});
+
+	it('gives the same observation the same key however its offset is written', async () => {
+		const build = async (stamp: string) => {
+			const { crate, dataFiles } = crateWith(
+				[material('P-1')],
+				[
+					{
+						columns: [DATE_COLUMN, SAMPLE_COLUMN, PLANT_HEIGHT_COLUMN],
+						rows: [[stamp, 'P-1', '10']],
+						samples: [{ name: 'P-1' }]
+					}
+				]
+			);
+			return (await transformRoCrate(crate, 7, dataFiles)).observations[0].sourceId;
+		};
+		expect(await build('2026-12-17T11:36:12+0100')).toBe(await build('2026-12-17T10:36:12Z'));
+	});
+
+	it('reads the collector from the process agent, and nothing for a missing or nameless one', async () => {
+		const { crate, dataFiles } = crateWith(
+			[material('P-1'), material('P-2'), material('P-3'), material('P-4')],
+			[
+				{
+					columns: [SAMPLE_COLUMN, PLANT_HEIGHT_COLUMN],
+					rows: [
+						['P-1', '1'],
+						['P-2', '2'],
+						['P-3', '3'],
+						['P-4', '4']
+					],
+					samples: [
+						{ name: 'P-1', rows: '2', collector: 'Sebastian R.' },
+						// The nameless agent ARCtrl adds to every row once the assay has a Performer column.
+						{ name: 'P-2', rows: '3', collector: '' },
+						// An older row with a whole-file link and no agent at all.
+						{ name: 'P-3' },
+						{ name: 'P-4', rows: '5', collector: 'Paul S.' }
+					]
+				}
+			]
+		);
+		expect(readDataFiles(crate)[0].samples).toEqual([
+			{ sampleName: 'P-1', rows: { from: 2, to: 2 }, collector: 'Sebastian R.' },
+			{ sampleName: 'P-2', rows: { from: 3, to: 3 }, collector: undefined },
+			{ sampleName: 'P-3', rows: undefined, collector: undefined },
+			{ sampleName: 'P-4', rows: { from: 5, to: 5 }, collector: 'Paul S.' }
+		]);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+		expect(r.observations.map((o) => [o.observationUnitSourceId, o.collector])).toEqual([
+			['P-1', 'Sebastian R.'],
+			['P-2', null],
+			['P-3', null],
+			['P-4', 'Paul S.']
+		]);
+	});
+
+	it("puts a whole-file link's collector on the rows found by sample name", async () => {
+		const { crate, dataFiles } = crateWith(
+			[material('P-1'), material('P-2')],
+			[
+				{
+					columns: [SAMPLE_COLUMN, PLANT_HEIGHT_COLUMN],
+					rows: [
+						['P-1', '1'],
+						['P-2', '2']
+					],
+					samples: [{ name: 'P-1', collector: 'Sebastian R.' }, { name: 'P-2' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+		expect(r.observations.map((o) => [o.observationUnitSourceId, o.collector])).toEqual([
+			['P-1', 'Sebastian R.'],
+			['P-2', null]
+		]);
+	});
+
+	it('joins appended rows to their samples by row selector, whatever the delimiter, line ending or blank lines', async () => {
+		const { crate, dataFiles } = crateWith(
+			[material('P-1'), material('P-2'), material('P-3')],
+			[
+				{
+					columns: [DATE_COLUMN, PLANT_HEIGHT_COLUMN],
+					// One row per unit and session, appended below the old rows; the old rows keep their
+					// whole-file link. No sample-name column: only the selectors place these rows.
+					rows: [
+						['2026-12-17T11:36:12+0100', '10'],
+						['2026-12-17T11:36:12+0100', '20'],
+						['2026-12-17T13:00:00+0100', '30']
+					],
+					samples: [
+						{ name: 'P-1', rows: '2', collector: 'Sebastian R.' },
+						{ name: 'P-2', rows: '3', collector: 'Sebastian R.' },
+						{ name: 'P-3', rows: '4', collector: 'Paul S.' }
+					]
+				}
+			]
+		);
+		const crlf = Buffer.from(
+			[
+				'date\tPlant_Height',
+				'2026-12-17T11:36:12+0100\t10',
+				'',
+				'2026-12-17T11:36:12+0100\t20',
+				'2026-12-17T13:00:00+0100\t30',
+				''
+			].join('\r\n')
+		);
+		const r = await transformRoCrate(crate, 7, [{ ...dataFiles[0], content: crlf }]);
+		expect(r.observations.map((o) => [o.observationUnitSourceId, o.value, o.collector])).toEqual([
+			['P-1', '10', 'Sebastian R.'],
+			['P-2', '20', 'Sebastian R.'],
+			['P-3', '30', 'Paul S.']
+		]);
+		expect(r.report.dataFiles[0].matchedBy.rowSelector).toBe(3);
 	});
 });

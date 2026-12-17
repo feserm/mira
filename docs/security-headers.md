@@ -83,3 +83,37 @@ It accepts `application/csp-report` and `application/reports+json`, refuses bodi
 - `/arcs/[id]` and the ETL pages with real data (the browser run used the pages above; the ARC page was not loaded because it needs an imported ARC).
 - Browser extensions and corporate proxies injecting scripts: they show up as violations in report-only mode, which is its purpose.
 - That a browser really sends reports through the ingress (the browser run reaches the app directly).
+
+## 5. CORS for the BrAPI routes (W3)
+
+Decision: [ADR 0007](adr/0007-write-back-observations.md) section 10. Code: [brapi/cors.ts](../src/lib/server/brapi/cors.ts), called from
+`hooks.server.ts`. Pages, `/api/auth/*` and every path outside `/{repo}/brapi/v2/**` never get CORS headers.
+
+GridScore runs in the browser on another site and calls BrAPI with axios `withCredentials`, so it needs
+`Access-Control-Allow-Credentials: true` and its own origin echoed back (a `*` is not allowed with credentials). The BrAPI routes also accept
+the session cookie, so echoing the origin for every request would let any page on an allowed site read data as whoever is signed in to MIRA.
+The rule is therefore:
+
+| Request to `/{repo}/brapi/v2/**`                                                                      | Answer                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPTIONS` preflight from an allowed origin whose `Access-Control-Request-Headers` has `authorization` | 204 with `Access-Control-Allow-Origin: <that origin>`, `-Allow-Credentials: true`, `-Allow-Methods: GET, POST, PUT, OPTIONS`, `-Allow-Headers: authorization, content-type`, `-Max-Age: 600`, `Vary: Origin, Access-Control-Request-Headers` |
+| any other `OPTIONS` (unknown origin, no `authorization` asked for, no `Origin`)                       | 204 without any `Access-Control-*` header: the browser treats it as a refusal                                                                                                                                                                |
+| `GET`/`POST`/... with an `Authorization` header, from an allowed origin                               | the normal response plus `Access-Control-Allow-Origin`, `-Allow-Credentials: true`, `-Expose-Headers: retry-after, www-authenticate, x-request-id`, also on 401, 403 and 429 so the client can read why                                      |
+| with the session cookie only, or from an origin not on the list                                       | the normal response without `Access-Control-*` headers: the browser keeps it from the page                                                                                                                                                   |
+
+Every BrAPI response carries `Vary: Origin`. Requests with an `Authorization` header are safe to share because `authenticateBrapi` never falls back to
+the cookie when that header is present ([ADR 0001](adr/0001-api-tokens.md)): the response shows what the token may see. Writes additionally refuse the
+cookie outright (403), see ADR 0007 section 8.
+
+- **Preflights are answered in the hook**, before the session lookup and before any route: no repo is resolved and no caller is looked at, so the
+  answer reveals nothing. Like the probes they write **no log line, no `request_logs` row and no request metrics** (a browser sends one before
+  most token calls, and they would double every count). They still get the security headers of section 1.
+- **Configuration:** `BRAPI_CORS_ORIGINS` (chart: `security.cors.brapiOrigins`), a comma separated list of exact origins
+  (`https://host[:port]`, lower case, no path, no trailing slash, no wildcard; `http` only when `NODE_ENV` is development or test). Default
+  `https://gridscore.hutton.ac.uk`. `none` turns CORS off. A wrong entry stops the server at start with a message that does not echo the value.
+- The ingress must not add CORS headers of its own (an ingress-nginx `enable-cors` annotation would send `*` for every path).
+
+Tests: `hooks.server.test.ts` ("CORS on the BrAPI routes": preflight from an allowed origin, an unknown origin, the `null` origin, another port,
+without `authorization`; token GET from an allowed and from an unknown origin; cookie-only cross-origin GET; nothing on pages; no log, row or
+metric for a preflight) and `env-schema.test.ts`. **Not verified:** a real GridScore against MIRA in a browser (planned on staging, W3/W10), and
+any browser other than what the unit tests model.

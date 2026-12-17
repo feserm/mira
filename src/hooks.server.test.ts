@@ -14,6 +14,7 @@ vi.mock('$lib/server/env', () => ({
 	config: {
 		origin: 'https://mira.test',
 		security: { cspMode: 'report-only', hstsMaxAgeSeconds: 15_552_000 },
+		brapiCorsOrigins: ['https://gridscore.hutton.ac.uk'],
 		proxy: { xffDepth: 1 }
 	}
 }));
@@ -229,6 +230,145 @@ describe('security headers', () => {
 	it('do not change what the log line says', async () => {
 		await call({ path: '/arcs', route: '/arcs' });
 		expect(logged()[0]).toMatchObject({ msg: 'request', route: '/arcs', status: 200 });
+	});
+});
+
+describe('CORS on the BrAPI routes', () => {
+	const GRIDSCORE = 'https://gridscore.hutton.ac.uk';
+	const TRIALS = { path: '/some-repo/brapi/v2/trials', route: '/[repo]/brapi/v2/trials' };
+	const TOKEN = { authorization: `Bearer mira_${'a'.repeat(43)}` };
+	const corsHeaders = (r: Response) =>
+		[...r.headers.keys()].filter((name) => name.startsWith('access-control-'));
+	const always = ['x-content-type-options', 'x-frame-options', 'referrer-policy'];
+
+	const preflight = (headers: Record<string, string>, path = TRIALS.path) =>
+		call({
+			path,
+			route: TRIALS.route,
+			method: 'OPTIONS',
+			headers: { 'access-control-request-method': 'GET', ...headers }
+		});
+
+	it('answers a preflight from an allowed origin that asks for authorization', async () => {
+		getSession.mockClear();
+		const requestMetrics = async () =>
+			(await registry.render()).split('\n').filter((l) => l.startsWith('mira_http_'));
+		const metricsBefore = await requestMetrics();
+		const { response, resolve } = await preflight({
+			origin: GRIDSCORE,
+			'access-control-request-headers': 'content-type,Authorization'
+		});
+		expect(response.status).toBe(204);
+		expect(response.headers.get('access-control-allow-origin')).toBe(GRIDSCORE);
+		expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+		expect(response.headers.get('access-control-allow-methods')).toBe('GET, POST, PUT, OPTIONS');
+		expect(response.headers.get('access-control-allow-headers')).toBe(
+			'authorization, content-type'
+		);
+		expect(Number(response.headers.get('access-control-max-age'))).toBeGreaterThan(0);
+		expect(response.headers.get('vary')).toContain('Origin');
+		for (const name of always) expect(response.headers.get(name), name).toBeTruthy();
+		// answered by the hook: no route, no session lookup, no log line, no row, no metric
+		expect(resolve).not.toHaveBeenCalled();
+		expect(getSession).not.toHaveBeenCalled();
+		expect(lines).toHaveLength(0);
+		expect(enqueueRequestLog).not.toHaveBeenCalled();
+		expect(await requestMetrics()).toEqual(metricsBefore);
+	});
+
+	it('answers on every BrAPI path, including the version root', async () => {
+		for (const path of ['/some-repo/brapi/v2', '/x/brapi/v2/germplasm/1/mcpd']) {
+			const { response } = await preflight(
+				{ origin: GRIDSCORE, 'access-control-request-headers': 'authorization' },
+				path
+			);
+			expect(response.headers.get('access-control-allow-origin'), path).toBe(GRIDSCORE);
+		}
+	});
+
+	it.each([
+		[
+			'an unknown origin',
+			{ origin: 'https://evil.example', 'access-control-request-headers': 'authorization' }
+		],
+		[
+			'an allowed origin with a different port',
+			{ origin: `${GRIDSCORE}:8443`, 'access-control-request-headers': 'authorization' }
+		],
+		['the null origin', { origin: 'null', 'access-control-request-headers': 'authorization' }],
+		[
+			'an allowed origin without authorization',
+			{ origin: GRIDSCORE, 'access-control-request-headers': 'content-type' }
+		],
+		['an allowed origin asking for no headers', { origin: GRIDSCORE }]
+	])('refuses a preflight from %s: 204 without CORS headers', async (_name, headers) => {
+		getSession.mockClear();
+		const { response, resolve } = await preflight(headers);
+		expect(response.status).toBe(204);
+		expect(corsHeaders(response)).toEqual([]);
+		for (const name of always) expect(response.headers.get(name), name).toBeTruthy();
+		expect(resolve).not.toHaveBeenCalled();
+		expect(getSession).not.toHaveBeenCalled();
+		expect(lines).toHaveLength(0);
+	});
+
+	it('leaves OPTIONS on a path that is not BrAPI to the app, logged as usual', async () => {
+		const { response, resolve } = await call({
+			path: '/arcs',
+			route: '/arcs',
+			method: 'OPTIONS',
+			headers: { origin: GRIDSCORE, 'access-control-request-headers': 'authorization' }
+		});
+		expect(resolve).toHaveBeenCalledOnce();
+		expect(corsHeaders(response)).toEqual([]);
+		expect(lines).toHaveLength(1);
+	});
+
+	it('gives a token GET from an allowed origin the CORS headers, and logs it as before', async () => {
+		const { response } = await call({ ...TRIALS, headers: { origin: GRIDSCORE, ...TOKEN } });
+		expect(response.headers.get('access-control-allow-origin')).toBe(GRIDSCORE);
+		expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+		expect(response.headers.get('access-control-expose-headers')).toContain('x-request-id');
+		expect(response.headers.get('vary')).toContain('Origin');
+		for (const name of always) expect(response.headers.get(name), name).toBeTruthy();
+		expect(lines).toHaveLength(1);
+		expect(enqueueRequestLog).toHaveBeenCalledOnce();
+	});
+
+	it('also on an error, so the client can read why (401, 429)', async () => {
+		for (const status of [401, 429]) {
+			const { response } = await call({
+				...TRIALS,
+				headers: { origin: GRIDSCORE, ...TOKEN },
+				respond: () => new Response('{}', { status })
+			});
+			expect(response.headers.get('access-control-allow-origin'), String(status)).toBe(GRIDSCORE);
+		}
+	});
+
+	it('gives a cookie-only cross-origin GET no CORS headers, even from an allowed origin', async () => {
+		for (const origin of [GRIDSCORE, 'https://evil.example']) {
+			const { response } = await call({
+				...TRIALS,
+				headers: { origin, cookie: 'better-auth.session_token=s' }
+			});
+			expect(corsHeaders(response), origin).toEqual([]);
+			expect(response.headers.get('vary')).toContain('Origin');
+		}
+	});
+
+	it('gives a token GET from an unknown origin no CORS headers', async () => {
+		const { response } = await call({
+			...TRIALS,
+			headers: { origin: 'https://evil.example', ...TOKEN }
+		});
+		expect(corsHeaders(response)).toEqual([]);
+	});
+
+	it('adds nothing to a page that is not BrAPI, even with a token from an allowed origin', async () => {
+		const { response } = await call({ headers: { origin: GRIDSCORE, ...TOKEN } });
+		expect(corsHeaders(response)).toEqual([]);
+		expect(response.headers.get('vary')).toBeNull();
 	});
 });
 

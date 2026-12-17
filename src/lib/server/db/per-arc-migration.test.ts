@@ -4,9 +4,7 @@
  *  up to 0009 and data written in that schema, as a deployed database would be. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { getTableName, is, sql } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
@@ -22,6 +20,7 @@ import { startRunner } from '$lib/server/etl/runner';
 import { arcSpec, roCrate } from '$lib/server/test-support/arc-fixtures';
 import { callBrapi } from '$lib/server/test-support/brapi-event';
 import { useTestDb } from '$lib/server/test-support/db-mock';
+import { migrationsUpTo } from '$lib/server/test-support/migrations';
 import { stubGitlab } from '$lib/server/test-support/gitlab-stub';
 import { placeholderWithoutDb, type AppDb } from '$lib/server/test-support/dml-db';
 import { waitFor } from '$lib/server/test-support/wait';
@@ -39,18 +38,6 @@ const BEFORE = '0009_germplasm_nullable_pui_crop';
 const BRAPI_TABLES = [brapiCore, brapiGermplasm, brapiPhenotyping].flatMap((module) =>
 	Object.values(module).filter((value): value is PgTable => is(value, PgTable))
 );
-
-/** The repo's migrations up to and including `tag`, as a folder drizzle's migrator can read. */
-function migrationsUpTo(tag: string): string {
-	const dir = mkdtempSync(join(tmpdir(), 'mira-migrations-'));
-	const journal = JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8'));
-	const last = journal.entries.findIndex((e: { tag: string }) => e.tag === tag);
-	if (last < 0) throw new Error(`no migration ${tag}`);
-	journal.entries = journal.entries.slice(0, last + 1);
-	cpSync('drizzle', dir, { recursive: true });
-	writeFileSync(join(dir, 'meta/_journal.json'), JSON.stringify(journal));
-	return dir;
-}
 
 describe.skipIf(!hasTestDb)('migration 0010_per_arc_entities (real Postgres)', () => {
 	const name = `mira_test_${randomUUID().replace(/-/g, '')}`;

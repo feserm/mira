@@ -1,5 +1,6 @@
-import { and, eq, getTableColumns, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, getTableName, inArray, notInArray, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import { brapiId } from '$lib/server/brapi/ids';
 import { db } from '$lib/server/db';
 import {
 	trial,
@@ -44,12 +45,32 @@ const MAX_PARAMETERS = 60_000;
 // arrays, which is where the type safety that matters actually lives.
 // sourceId is returned alongside id so callers can resolve a specific upserted row by its
 // natural (arcId, sourceId) key instead of trusting RETURNING to preserve input row order.
+//
+// Every row's id is brapiId(arcId, <SQL table name>, sourceId) (src/lib/server/brapi/ids.ts), so
+// the same row has the same DbId in any database and the write path can name it before it is
+// loaded. The id is only set on insert: conflictUpdateSet leaves it alone, so a row keeps the id it
+// was inserted with. A row without a sourceId would have no deterministic id, and Postgres never
+// matches a null in the (arc_id, source_id) conflict target, so it is refused.
 async function upsertArcScoped(
 	tx: Tx,
+	arcId: number,
 	table: ArcScopedTable,
 	rows: Record<string, unknown>[]
 ): Promise<{ id: string; sourceId: string | null }[]> {
 	if (rows.length === 0) return [];
+	const tableName = getTableName(table);
+	rows = rows.map((row) => {
+		const sourceId = row.sourceId;
+		if (typeof sourceId !== 'string' || sourceId === '') {
+			throw new Error(`A ${tableName} row of ARC ${arcId} has no sourceId`);
+		}
+		if (row.arcId !== arcId) {
+			throw new Error(
+				`A ${tableName} row of ARC ${String(row.arcId)} was loaded into ARC ${arcId}`
+			);
+		}
+		return { ...row, id: brapiId(arcId, tableName, sourceId) };
+	});
 	// Drizzle binds every column of the table for every row (unset ones as DEFAULT).
 	const perRow = Object.keys(getTableColumns(table)).length;
 	const batchSize = Math.max(1, Math.floor(MAX_PARAMETERS / perRow));
@@ -117,7 +138,7 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		// One Load per ARC at a time, even if two workers briefly believe they own the same job.
 		await lockArc(tx, arcId);
 
-		const trialRows = await upsertArcScoped(tx, trial, result.trials);
+		const trialRows = await upsertArcScoped(tx, arcId, trial, result.trials);
 
 		// transformRoCrate emits investigation-level contacts and studies, which belong to
 		// that investigation's single trial (exactly one trial per ARC by construction).
@@ -131,7 +152,7 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		const trialId = trialRows[0]?.id;
 
 		const idsBySourceId = async (table: ArcScopedTable, rows: Record<string, unknown>[]) =>
-			new Map((await upsertArcScoped(tx, table, rows)).map((r) => [r.sourceId, r.id]));
+			new Map((await upsertArcScoped(tx, arcId, table, rows)).map((r) => [r.sourceId, r.id]));
 		const contactIdOf = (sourceId: string) => {
 			const contactId = contactIds.get(sourceId);
 			if (!contactId) throw new Error(`Contact "${sourceId}" not found while linking it`);
@@ -159,6 +180,7 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 
 		const studyRows = await upsertArcScoped(
 			tx,
+			arcId,
 			study,
 			result.studies.map((s) => ({
 				...s,
@@ -223,7 +245,7 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 			locationId: locationIdByObservationUnitRow.get(row) ?? null
 		}));
 		const unitIds = new Map(
-			(await upsertArcScoped(tx, observationUnit, unitRows)).map((u) => [u.sourceId, u.id])
+			(await upsertArcScoped(tx, arcId, observationUnit, unitRows)).map((u) => [u.sourceId, u.id])
 		);
 		const unitBySourceId = new Map(unitRows.map((row) => [row.sourceId, row]));
 
@@ -260,6 +282,7 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 		// An observation's study and germplasm are its observation unit's.
 		await upsertArcScoped(
 			tx,
+			arcId,
 			observation,
 			result.observations.map(
 				({ observationUnitSourceId, observationVariableSourceId, ...row }) => {
@@ -274,8 +297,8 @@ export async function loadEntities(result: TransformResult, arcId: number): Prom
 				}
 			)
 		);
-		await upsertArcScoped(tx, image, result.images);
-		await upsertArcScoped(tx, event, result.events);
+		await upsertArcScoped(tx, arcId, image, result.images);
+		await upsertArcScoped(tx, arcId, event, result.events);
 
 		// Prune what the ARC no longer contains, children before parents (observation units and
 		// observations reference their study without a cascade).
