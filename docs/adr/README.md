@@ -8,3 +8,4 @@ One file per decision, numbered `NNNN-short-title.md`: context, decision, altern
 - [0004: Network and edge hardening](0004-edge-hardening.md)
 - [0005: MIRA is a faithful view of the ARC](0005-faithful-arc-view.md)
 - [0006: The dashboard grid on MIRA's own code](0006-dashboard-grid.md)
+- [0007: Writing observations back into the ARC](0007-write-back-observations.md)

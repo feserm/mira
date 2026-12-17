@@ -1,0 +1,315 @@
+# Plan: writing observations back into the ARC
+
+The design is [ADR 0007](adr/0007-write-back-observations.md). This plan cuts it into stories that
+can each be reviewed, merged and tested on their own, in dependency order. Every story ends with
+`pnpm check`, `pnpm lint` and the server test suite **with** `TEST_DATABASE_URL` set (the database
+suites are skipped without it, see [testing.md](testing.md)).
+
+## Goal
+
+GridScore exports its scores to MIRA (`POST /observationunits`, then `POST /observations`), MIRA
+commits them into the ARC on PLANTdataHUB as `MIRA[bot]`, and after the ARC's CI has rebuilt the
+RO-Crate, MIRA's own import serves them through `GET /observations`, unchanged.
+
+**Done when** a real GridScore export against staging, written into a scratch ARC, comes back
+through `GET /observations` with the same unit, variable, value, timestamp (to the second) and
+collector, and a second, unchanged export writes no commit.
+
+## What is settled
+
+From the spikes and captures (details in the ADR's Context):
+
+- GridScore re-sends every observation on every export, without IDs. A correction is a new
+  observation with a new timestamp. The key is `(unit, variable, timestamp)`.
+- `POST /observationunits` must echo GridScore's own unit with the server's `observationUnitDbId`
+  and `observationUnitName`, matched by study and grid position. Verified in captures A4, A6, A11
+  and A12.
+- Appending to an LFS file needs the manual LFS upload. The commits API stores the content in git
+  otherwise. Creating a file is converted automatically.
+- `main` is protected for Maintainers by default (community edition: role rules only).
+- ARCtrl round-trips the assay workbooks without loss and writes `Performer` and `row=` cells that
+  read back correctly.
+
+## Stories
+
+| #   | Story                                          | Depends on | Size   | State             |
+| --- | ---------------------------------------------- | ---------- | ------ | ----------------- |
+| W1  | Reader: datetimes, collector, `row=` selectors | none       | small  | done, uncommitted |
+| W2  | Deterministic IDs                              | none       | small  | open              |
+| W3  | CORS for BrAPI, and a `write` scope on tokens  | none       | medium | **next**          |
+| W4  | Write credential per ARC, and readiness check  | W3         | large  | open              |
+| W5  | `POST /observationunits` (resolve only)        | W3         | small  | open              |
+| W6  | Batch planner (pure: what to append where)     | W1         | large  | open              |
+| W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | open              |
+| W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open              |
+| W9  | Re-import after the ARC's CI                   | W7         | medium | open              |
+| W10 | End-to-end acceptance, docs, release           | all        | medium | open              |
+
+W2, W3 and W6 can run in parallel. W6 is the riskiest piece of logic and has no external
+dependency, so it is worth starting early.
+
+### W1. Reader (done, not committed)
+
+`parseObservationDate` reads full ISO datetimes, with or without a colon in the offset, as UTC.
+A datetime without an offset is read as UTC, not as the server's local time. The collector comes
+from the process agent (the assay's `Performer`), and a nameless `#Person_` gives null. Rows are
+placed by `row=` selector, counting records, not lines. Files: `etl/datamap.ts`,
+`etl/observations.ts`, tests in `observations.test.ts` and `load.test.ts`, and the fixture
+builder `test-support/datamap-fixtures.ts`.
+
+Left: commit it.
+
+### W2. Deterministic IDs
+
+**Why:** the `POST /observations` response must carry the `observationDbId` that a later `GET`
+serves, but the row only reaches the database with the next import. Today IDs are random
+(`defaultRandom()`) and only kept stable by the upsert.
+
+- In `load.ts` `upsertArcScoped`: set `id = uuidv5(`${arcId}|${table}|${sourceId}`, MIRA_NAMESPACE)`
+  for every arc-scoped table, not only observations. That gives one rule, and observation units
+  need it too (their IDs go into GridScore).
+- Existing rows: **re-import every ARC** (decided 2026-12-17). No data migration rewrites IDs:
+  a documented step clears the arc-scoped data and re-runs the ETL. MIRA is not in production
+  ([ADR 0005](adr/0005-faithful-arc-view.md)), so nothing outside depends on the old IDs. The
+  release note says so.
+- Export the ID function from one module, `brapi/ids.ts`, so W8 computes the same ID without the
+  database.
+- **Freeze the observation `sourceId` format** (`path|sample|variable|instant`) with a test that
+  fails when it changes.
+- Tests: the same ARC imported into two empty databases gets the same IDs. Two ARCs with the same
+  source IDs get different IDs.
+
+### W3. CORS and the token `write` scope (next)
+
+**CORS** ([ADR 0007](adr/0007-write-back-observations.md) section 10). GridScore is a browser app
+and sends credentials, and MIRA sends no CORS headers today, so GridScore cannot even read from
+MIRA.
+
+- In `hooks.server.ts`, for paths matching `BRAPI_PATH`, answer `OPTIONS` preflights **before**
+  `handleBetterAuth`. Only an allowlisted `Origin` that asks for `authorization` in
+  `Access-Control-Request-Headers` gets a 204 with `Access-Control-Allow-Origin: <origin>`,
+  `Access-Control-Allow-Credentials: true`, explicit methods (`GET, POST, PUT, OPTIONS`) and
+  headers (`authorization, content-type`), `Access-Control-Max-Age` and `Vary: Origin`.
+- Actual responses: add the same origin headers **only when the request carried an
+  `Authorization` header** and the origin is allowlisted. A cookie-only cross-origin request gets
+  none, so the browser blocks it and the session cookie cannot be used from another site.
+- Configuration `BRAPI_CORS_ORIGINS` in `env-schema.ts` (comma-separated exact origins, default
+  `https://gridscore.hutton.ac.uk`, no wildcards, validated as origins). Document it in
+  `.env.example` and in the Helm values.
+- Keep the security headers on every response. Preflights skip the request log and metrics,
+  like the probe paths do.
+- `docs/security-headers.md` gets a CORS section.
+
+**`write` scope** ([ADR 0001](adr/0001-api-tokens.md) gets an amendment line):
+
+- Migration: `api_token.scopes text[] not null default '{read}'`. Allowed values are `read` and
+  `write`, and `write` implies `read`.
+- `/account/tokens`: a checkbox "Can write observations into ARCs", off by default. The list shows
+  the scope. Use the Svelte MCP tools (CLAUDE.md).
+- `authenticateBrapi(event, { write: true })`, or a separate `requireWrite(event)`, which W5 and W8
+  call: a token without `write` is a **403** in the BrAPI envelope. A session cookie never writes
+  (writes come from clients with tokens), so it is a 403 too.
+- Tests: preflight from an allowed origin, from an unknown origin and without
+  `authorization`; a cookie-only cross-origin GET gets no CORS headers; a token GET from an allowed
+  origin gets them. A read token on a write route is a 403, a write token passes, a cookie is a 403. The token form creates both kinds.
+
+This story also lets GridScore **import** a trial from MIRA (GETs only), which is worth trying on
+staging before any write exists. It shows whether MIRA's units, variables and positions satisfy
+GridScore.
+
+### W4. Write credential per ARC, and readiness
+
+- Table `arc_write_credential`: `arc_id` (FK `ro_crate_staging`, cascade), `kind`
+  (`project_service_account`), `secret_encrypted`, `bot_user_id`, `bot_username`, `expires_at`,
+  `scopes`, `created_by`, `created_at`, `validated_at`, `last_error`. One active row per ARC.
+- **Encryption:** better-auth's `symmetricEncrypt`, as for the stored OIDC tokens, but with a
+  **dedicated key `WRITE_CREDENTIAL_KEY`** (decided 2026-12-17), so rotating `BETTER_AUTH_SECRET`
+  (which signs everyone out) does not wipe write access. Required in `env-schema.ts` only when
+  write-back is used; its own rotation section in `docs/secret-rotation.md` (rotating it means
+  every ARC owner re-enters the token, unless a re-encrypt step is added).
+- Storing it happens on the `/arcs/[id]` page, as a form action. Only a user who is a **Maintainer of
+  that ARC** (`GET /projects/:id` with their own OIDC login, `permissions`, or the members API) may
+  store, replace or remove it. The token is never shown again, only the bot name and the expiry.
+- Validation on save: `GET /personal_access_tokens/self` (scope `api`, active, not revoked,
+  expiry), then `GET /user` for the bot, then a membership with access level 30 or higher in
+  **this** project.
+- **Readiness**, shown on the ARC page and used by W8 before any commit:
+  - the credential exists, is valid and is not about to expire;
+  - the protected-branch rules of the default branch allow the bot's role to push;
+  - otherwise, the exact fix ("make MIRA[bot] a Maintainer" or "allow Developers to push").
+- A credential resolver interface, `resolveWriteCredential(arcId)`, project first, so group and
+  instance service accounts can be added later without touching the routes.
+- Tests with `test-support/gitlab-stub`: valid, wrong scope, expired, not a member, Developer with
+  `main` protected, non-maintainer tries to store. The secret never appears in a response, a log
+  or the page data.
+
+### W5. `POST /observationunits` (resolve only)
+
+- New handler next to the GET in `src/routes/[repo]/brapi/v2/observationunits/+server.ts`: `authenticateBrapi`, the
+  write check from W3, then `resolveReadableArc`.
+- For each posted unit: find the unit of that `studyDbId` with the same `positionCoordinateX` and
+  `positionCoordinateY`. Reply with **the posted object**, its nested `observations` set to `null`,
+  and the server's `observationUnitDbId` and `observationUnitName` swapped in. Reply only with the
+  posted units, in their order.
+- No match, or more than one match: a per-unit error in `metadata.status`, and the unit is left
+  out. Never create a unit, and never change a stored one.
+- The body is limited in size (1,100 units with nested observations is about 380 KB; allow 5 MB).
+- Fixture tests from the anonymized captures (A12 body in, expected reply out).
+
+### W6. Batch planner (pure)
+
+A pure module, `src/lib/server/write/plan.ts`, with no database and no GitLab. From (the posted
+observations, the ARC's units and variables, the parsed data files with their datamaps, the
+current assay tables) it produces either a **plan** (for each data file, the rows to append, and
+for each assay, the assay rows to append, plus the per-observation outcome) or "nothing to do".
+
+- Resolve the unit by ID, then the variable by ID, which must be a datamap column. Normalize the
+  value with the reader's `normalizeValue`: categories are rejected, a number out of range is kept
+  and reported.
+- **Idempotency:** the key `(unit, variable, instant)` against every observation already in the
+  ARC's data files, read with the reader's own functions. Known with the same value: no-op. Known
+  with a different value: a 409 for that observation.
+- **Routing** ([ADR 0007](adr/0007-write-back-observations.md) section 4): a data file whose
+  datamap has the column, preferring files already linked to samples of the unit's study, then the
+  last assay in investigation order. Whether that order means time or stage in real ARCs is not
+  known yet (decided 2026-12-17: keep the rule, **report every tie-break** in `import_report` with
+  the candidates and the one chosen, and revisit after the staging run).
+- **Rows:** group by `(unit, instant, collector)`, one wide row each, with empty cells for other
+  variables. The date column gets the ISO instant with its offset as sent. The sample-name
+  column gets the unit's sample name if the file has one. The new row numbers are computed with
+  the **reader's** parser on the current content (records, not lines), and the content is
+  serialized with the file's own delimiter and line ending, with no trailing blank line.
+- **Assay rows** through ARCtrl: one row per new data row, with `file#row=N`, the sample as input,
+  and `Performer` (the column is added if missing, empty for old rows). Work on bytes in memory
+  (the bytes-based workbook API, or a temp file inside the worker's own directory).
+- **The central test:** apply the plan to the in-memory files, rebuild the crate parts the reader
+  needs (process nodes with `row=` and the agent), run `buildObservations` on the result, and
+  assert that exactly the posted observations come out, with collector and instant. Then post
+  again and expect nothing to do. Run it on the A12 and B2 fixtures.
+- Spike first (one hour): ARCtrl assay workbook from and to **bytes** in Node, and whether a
+  `Performer` column added to a workbook edited by hand in Excel survives. This is ADR open
+  question 6.
+
+### W7. GitLab writer
+
+`src/lib/server/write/gitlab.ts`, which turns a plan into one commit.
+
+- **Under a per-ARC advisory lock** (the same lock family as `etl/queue.ts`): fetch the default
+  branch head, the current data files and the assay workbooks at that commit, re-run the planner
+  on them (so the idempotency check is against git, not against the database), and stop if there
+  is nothing to do.
+- Is a data file LFS? Read it without `lfs=true` and check for the pointer header. If so, the
+  content comes through the redirect (never send the token to the storage host, as `extract.ts`
+  does).
+- LFS upload: `sha256` and size, a batch API `upload` request (Basic auth, bot username and token),
+  `PUT` to the given URL without `Transfer-Encoding`, then the `verify` step if offered. Then commit
+  the **pointer text**.
+- One `POST /projects/:id/repository/commits` with an `update` action for every file and
+  `last_commit_id` for each, branch = default, author MIRA[bot], and a message with trailers
+  `Uploaded-By:` (token owner and GridScore `uploadedBy`) and `Via: MIRA <version>`. No `[skip ci]`:
+  the crate must be rebuilt.
+- A stale `last_commit_id` gets one retry from a fresh read, then a 409 or 503 to the client.
+- After the commit: read every LFS file raw and confirm it is still a pointer. If not, flag the
+  ARC (the ARC page shows it) and refuse further writes to that file.
+- The egress for the LFS upload host: check `docs/network-policy.md` (ADR open question 2). The
+  first staging write shows the host.
+- Tests against the GitLab stub: plain file, LFS file, object already present (no upload offered),
+  stale head, protected branch 403, upload succeeds but commit fails (harmless orphan, retry
+  reuses it).
+
+### W8. `POST /observations`
+
+- Handler order: `authenticateBrapi`, the write check, `resolveReadableArc`, then readiness (W4) to
+  answer early with the fix, then the planner and the writer (W6, W7).
+- Structural failures are a 4xx or 5xx for the whole batch with nothing written ([ADR 0007](adr/0007-write-back-observations.md)
+  section 5). Row-level failures: write the rest, list them in `metadata.status`, and add them to
+  `import_report` so the ARC page shows them.
+- **Response:** 200 with every posted observation (new and already present), each with its
+  deterministic `observationDbId` (W2) and the resolved names. A `metadata.status` INFO entry says
+  the data appears in GETs after the ARC's next import.
+- Request logging and metrics: count batches, observations written, no-ops and rejections. Never
+  log values or the token.
+- A replay test with the anonymized A12 export sequence (first export, an unchanged re-export with
+  no commit, new observations, a correction) against the stub.
+
+### W9. Re-import after the ARC's CI
+
+- After a commit, the worker gets a job (`etl/queue.ts`) with the commit SHA. It reads the pipeline
+  from the commit response (`last_pipeline`, ADR open question 1) or `GET /pipelines?sha=`, and polls
+  its jobs with backoff, up to a few minutes. When the job **ARC RO-Crate** is `success`, it queues
+  Extract for the ARC. On `failed` or a timeout, it records the error on the ARC page.
+- The queue keeps one active job per ARC (`enqueue` returns the queued or running one, index
+  `etl_job_one_active_per_arc`). So two writes in a row queue one Extract, but there is a catch:
+  if the active job is **already running**, it may have fetched the crate from before this
+  commit, and returning it would lose the write until the next import. The job must therefore
+  record which commit it extracted (the crate's package is built per commit), and W9 enqueues
+  again once that job ends if its commit is older than the write. A rerun of the CI job changes
+  nothing.
+- The polling uses the service account's token (it can read pipelines), not a user's login.
+
+### W10. Acceptance, docs, release
+
+- **Fixtures:** anonymized, trimmed copies of the A12 and B2 request bodies in
+  `src/lib/server/test-support/fixtures/gridscore/` (names replaced, values kept). The raw captures
+  in `spikes/` are never committed (colleagues' names).
+- **End to end on staging:** a scratch ARC with its own project service account, GridScore against
+  staging MIRA, the full A12 sequence, then `GET /observations` compared with what was posted. This
+  settles ADR open questions 1, 2, 4 and 7.
+- **Docs:** a guide for ARC owners (create the project service account, its role and the push rule,
+  store the token in MIRA, what "ready" means, eventual consistency); an API note for client
+  authors (the units-POST contract, idempotency, the token scope, CORS); a release note.
+- Remove `spikes/` or move the mock to `scripts/` once the acceptance run is done.
+
+## Decisions (agreed 2026-12-17)
+
+1. **Write credentials are encrypted with a dedicated key**, `WRITE_CREDENTIAL_KEY`, not
+   `BETTER_AUTH_SECRET` (W4).
+2. **Existing rows are re-imported**, not migrated, when IDs become deterministic (W2).
+3. **The routing tie-break stays "last assay in investigation order"**, and every tie-break is
+   reported in `import_report`. Whether that order means time or stage is not known yet; revisit
+   after the staging run (W6, W10).
+4. **Only API tokens with the `write` scope write.** A session cookie on a write route is a 403,
+   which also keeps writes out of reach of cross-site request forgery (W3).
+
+## Out of scope
+
+Creating units or variables (GridScore workflow 2), the merge-request mode, webhooks for
+pushes MIRA did not make, the pull path (harvesting a BrAPI server), `PUT /observations`, and a
+"latest value only" read view.
+
+## Prompt for the next session (W3)
+
+Paste into a new Claude Code session in this repository:
+
+```text
+Implement story W3 of docs/write-back-plan.md: CORS for the BrAPI routes and a `write` scope on
+MIRA API tokens. Read first: docs/write-back-plan.md (W3), docs/adr/0007-write-back-observations.md
+(section 10, and section 8 for the scope), docs/adr/0001-api-tokens.md, docs/security-headers.md,
+src/hooks.server.ts, src/lib/server/brapi/auth.ts, src/lib/server/api-token.ts,
+src/lib/server/db/schema/api-token.ts, src/lib/server/env-schema.ts and src/routes/account/tokens/.
+
+Why: GridScore (https://gridscore.hutton.ac.uk) is a browser app that calls BrAPI with axios
+`withCredentials`, so it needs `Access-Control-Allow-Credentials: true` and an echoed origin. MIRA
+sends no CORS headers today. BrAPI routes also accept the session cookie, so CORS headers must never
+be sent for a cookie-only request: only for requests carrying an Authorization header (or a
+preflight that asks for it) from an allowlisted origin (new env BRAPI_CORS_ORIGINS, exact origins,
+default the GridScore origin). Answer OPTIONS preflights for /[repo]/brapi/v2/** in hooks.server.ts
+before the better-auth handler, keep the security headers on every response, and keep preflights
+out of the request log and metrics.
+
+Scope: migration adding api_token.scopes (text[] default '{read}', values read|write, write implies
+read); a checkbox on /account/tokens (off by default) and the scope in the list; a write check that
+W5/W8 will call: a token without write is a 403 in the BrAPI envelope, a session cookie is a 403.
+No write endpoint exists yet: add the check and its tests only. Amend ADR 0001 with one dated line
+and add a CORS section to docs/security-headers.md; document the env var in .env.example and the
+Helm values.
+
+Rules: follow CLAUDE.md (pnpm; Svelte MCP tools for every Svelte edit, run svelte-autofixer until
+clean). Tests: preflight allowed/unknown origin/without authorization; cookie-only cross-origin GET
+gets no CORS headers; token GET from an allowed origin gets them; read token vs write token vs
+cookie on the write check; the token form creates both kinds; env validation. Finish with pnpm
+check, pnpm lint and the server tests with TEST_DATABASE_URL set to the local Postgres from .env
+(database suites are skipped without it); the browser test project may not start in this
+environment (missing libatk), say so if it happens. Work on a new branch; do not commit or push
+until I ask. Report what changed, test results, and anything you could not verify.
+```
