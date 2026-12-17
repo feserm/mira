@@ -279,3 +279,15 @@ const ARC_LOCK_NAMESPACE = 0x4d49; // "MI"
 export async function lockArc(tx: Tx, arcId: number): Promise<void> {
 	await tx.execute(sql`select pg_advisory_xact_lock(${ARC_LOCK_NAMESPACE}, ${arcId})`);
 }
+
+/** Namespace of the per-ARC write lock (docs/write-back-plan.md W7), apart from `lockArc`: a commit into
+ *  the ARC's repository never touches the BrAPI tables, so a write and a Load need not wait for each
+ *  other, but two writes to one ARC must. */
+const ARC_WRITE_LOCK_NAMESPACE = 0x4d57; // "MW"
+
+/** Serializes the GitLab writes of one ARC, across pods. Transaction-scoped like `lockArc`; waits at most
+ *  `waitMs` and then fails with SQLSTATE `55P03` (lock_not_available). Call it first in the transaction. */
+export async function lockArcWrite(tx: Tx, arcId: number, waitMs: number): Promise<void> {
+	await tx.execute(sql`select set_config('lock_timeout', ${`${waitMs}ms`}, true)`);
+	await tx.execute(sql`select pg_advisory_xact_lock(${ARC_WRITE_LOCK_NAMESPACE}, ${arcId})`);
+}

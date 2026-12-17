@@ -133,6 +133,8 @@ Every suite that reaches a BrAPI handler, an `/arcs/[id]` entry point or the das
 
 For the write credential (W4) the stub also answers `/personal_access_tokens/self` (`setPat`), `/user` (`setUser`), `members/all/:user` (`setMember`) and `repository/branches/:name` with a `can_push` computed from the caller's role and the branch's push level (`setBranch`); `apiCalls()` records path and token. `arcs/[id]/write-credential.test.ts` uses them.
 
+For the GitLab writer (W7) `stubGitlab(...).repo(projectId, files, { lfs })` adds a git repository (`test-support/gitlab-repo-stub.ts`): raw reads at a commit with `X-Gitlab-Last-Commit-Id`, the commits API with `last_commit_id` and push-level checks, the LFS batch, upload and verify endpoints, and the object storage on another host (`https://storage.test`), which records the headers it receives. Hooks simulate a push by someone else between read and commit, a failed commit, and the commits API storing an LFS update as content. `write/gitlab.test.ts` uses it with Postgres (the write lock, `write_blocked_files`). It models what the W7 spike measured; it is not evidence beyond that.
+
 The stub encodes what the access check relies on (anonymous callers see only public projects, an unknown token is a 401, internal projects need any known token, private ones a member). It is **not** evidence that real PLANTdataHUB behaves so: see the S2.4b list in the sprint plan.
 
 ## 10. Edge hardening (S2.6, S2.7)

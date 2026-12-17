@@ -83,6 +83,27 @@
 			</div>
 		{/if}
 
+		{#if panel.blockedFiles.length}
+			<div class="mt-2 text-sm" role="alert">
+				<p class="text-error">
+					MIRA stopped writing to {panel.blockedFiles.length === 1
+						? 'one data file'
+						: `${panel.blockedFiles.length} data files`}: a write-back commit left
+					{panel.blockedFiles.length === 1 ? 'it' : 'them'} stored in git instead of Git LFS.
+				</p>
+				<ul class="mt-1 list-disc pl-5">
+					{#each panel.blockedFiles as file (file.path)}
+						<li>
+							<code>{file.path}</code> (commit <code>{file.commit.slice(0, 8)}</code>, {formatDate(
+								file.at
+							)})
+							<p class="mt-1"><span class="font-medium">Fix:</span> {file.fix}</p>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
+
 		{#if panel.canManage}
 			<form
 				method="POST"

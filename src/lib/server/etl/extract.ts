@@ -14,7 +14,8 @@ import { readDataFiles } from './datamap';
 /** Largest data file Extract downloads; anything bigger is recorded as skipped. */
 export const MAX_DATA_FILE_BYTES = 50 * 1024 * 1024;
 
-const LFS_POINTER = 'version https://git-lfs.github.com/spec/';
+/** How every Git LFS pointer file starts. */
+export const LFS_POINTER = 'version https://git-lfs.github.com/spec/';
 
 interface DownloadedFile {
 	path: string;
@@ -31,7 +32,7 @@ const failedFile = (path: string, message: string): DownloadedFile => ({
 });
 
 /** Reads at most `limit` bytes; undefined when the body is longer. */
-async function readCapped(res: Response, limit: number): Promise<Buffer | undefined> {
+export async function readCapped(res: Response, limit: number): Promise<Buffer | undefined> {
 	const declared = Number(res.headers.get('content-length'));
 	if (declared > limit) {
 		await res.body?.cancel();

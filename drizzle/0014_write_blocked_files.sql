@@ -1,0 +1,1 @@
+ALTER TABLE "ro_crate_staging" ADD COLUMN "write_blocked_files" jsonb DEFAULT '[]'::jsonb NOT NULL;

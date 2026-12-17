@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { isActionFailure, isHttpError } from '@sveltejs/kit';
 import { eq, sql } from 'drizzle-orm';
 import { resetArcAccessCache } from '$lib/server/arc-access';
-import { arcWriteCredential } from '$lib/server/db/schema';
+import { arcWriteCredential, roCrateStaging } from '$lib/server/db/schema';
 import { setLogSink } from '$lib/server/log';
 import { authenticatedLocals } from '$lib/server/test-support/brapi-event';
 import { useTestDb } from '$lib/server/test-support/db-mock';
@@ -317,6 +317,36 @@ describe.skipIf(!hasTestDb)('ARC write credential (stubbed PLANTdataHUB)', () =>
 		const view = await panel();
 		expect(view).toMatchObject({ state: 'not-ready' });
 		expect(view.message).toMatch(/server key that protects it was changed/);
+	});
+
+	it('lists the data files write-back stopped writing to, with the fix (W7)', async () => {
+		const path = 'assays/scoring/dataset/scores.txt';
+		await t.db
+			.update(roCrateStaging)
+			.set({
+				writeBlockedFiles: [
+					{
+						path,
+						commit: 'c'.repeat(40),
+						reason: 'after commit cccccccc it is stored in git, not as a Git LFS pointer.',
+						at: '2026-12-17T12:00:00.000Z'
+					}
+				]
+			})
+			.where(eq(roCrateStaging.arcId, ARC));
+		try {
+			const shown = await panel();
+			expect(shown.blockedFiles).toEqual([
+				expect.objectContaining({ path, commit: 'c'.repeat(40) })
+			]);
+			expect(shown.blockedFiles[0].fix).toContain(`git lfs migrate import --include="${path}"`);
+		} finally {
+			await t.db
+				.update(roCrateStaging)
+				.set({ writeBlockedFiles: [] })
+				.where(eq(roCrateStaging.arcId, ARC));
+		}
+		expect((await panel()).blockedFiles).toEqual([]);
 	});
 
 	it('with write-back switched off the page says so and the actions refuse', async () => {
