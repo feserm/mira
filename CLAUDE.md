@@ -130,6 +130,9 @@ Drizzle schema lives under `src/lib/server/db/schema/`, grouped by domain and re
 
 Every BrAPI table is **arc-scoped**: it carries both `arcId` and `sourceId` (the ISA identifier),
 unique together, so the same logical entity re-imported from a re-extracted ARC upserts in place.
+Its `id` (the DbId) is `brapiId(arcId, table, sourceId)` (`src/lib/server/brapi/ids.ts`, a v5 UUID set
+by `upsertArcScoped`), the same in any database; never change the namespace, the formula or the
+observation `sourceId` format (`observationSourceId`), which feed the ids clients hold.
 `src/lib/types/brapi/*` holds the corresponding TypeScript request/response/`NewX` insert types,
 separate from the Drizzle table definitions.
 

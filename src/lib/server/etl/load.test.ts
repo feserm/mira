@@ -25,6 +25,7 @@ import {
 	createDmlTestDb,
 	hasTestDb,
 	placeholderWithoutDb,
+	type AppDb,
 	type DmlTestDb
 } from '$lib/server/test-support/dml-db';
 import {
@@ -36,6 +37,7 @@ import {
 	tableCounts
 } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
+import { brapiId } from '$lib/server/brapi/ids';
 import { loadEntities } from './load';
 import { lockArc } from './queue';
 import { transformRoCrate, type TransformResult } from './transform';
@@ -591,6 +593,114 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			expect([s1.name, seedA.species]).toEqual([`study ${tag}`, tag]);
 		});
 	});
+	// docs/write-back-plan.md W2: a row's DbId is brapiId(arcId, table, sourceId), so it does not depend
+	// on which database the ARC was loaded into, and the write path can name it before the import.
+	describe('deterministic ids', () => {
+		const withObservations = {
+			path: 'assays/pheno/dataset/data.txt',
+			columns: [DATE_COLUMN, PLANT_HEIGHT_COLUMN],
+			rows: [
+				['2026-12-17T11:36:12+0100', '10'],
+				['2026-12-17', '9']
+			],
+			samples: [
+				{ name: 'Plot-1', rows: '2' },
+				{ name: 'Plot-2', rows: '3' }
+			]
+		};
+		const importWithObservations = (arcId: number) =>
+			importArc(t.db, {
+				arcId,
+				path: `group/arc-${arcId}`,
+				spec: arcSpec(),
+				userId: t.userId,
+				datamaps: [withObservations]
+			});
+
+		/** Every arc-scoped table Load writes (link tables have no arc_id and no source id). */
+		const ARC_SCOPED = ENTITY_TABLES.filter(
+			(table) => !['trial_contact', 'study_contact', 'study_observation_variable'].includes(table)
+		);
+		const rowsOf = async (db: AppDb, table: string) =>
+			[
+				...(await db.execute<{ id: string; arc_id: number; source_id: string }>(
+					sql.raw(`select id::text as id, arc_id, source_id from "${table}"`)
+				))
+			].sort((a, b) => a.id.localeCompare(b.id));
+
+		it('gives every arc-scoped row the id brapiId(arcId, table, sourceId)', async () => {
+			await importWithObservations(1);
+			for (const table of ARC_SCOPED) {
+				const rows = await rowsOf(t.db, table);
+				expect(rows.length, table).toBeGreaterThan(0);
+				for (const row of rows) {
+					expect(row.id, `${table} ${row.source_id}`).toBe(
+						brapiId(row.arc_id, table, row.source_id)
+					);
+				}
+			}
+		});
+
+		it('gives the same ARC the same ids in two empty databases', async () => {
+			await importWithObservations(1);
+			const here = Object.fromEntries(
+				await Promise.all(ARC_SCOPED.map(async (table) => [table, await rowsOf(t.db, table)]))
+			);
+
+			const other = await createDmlTestDb();
+			try {
+				useTestDb(other.db);
+				await importArc(other.db, {
+					arcId: 1,
+					path: 'group/arc-1',
+					spec: arcSpec(),
+					userId: other.userId,
+					datamaps: [withObservations]
+				});
+				for (const table of ARC_SCOPED) {
+					expect(await rowsOf(other.db, table), table).toEqual(here[table]);
+				}
+			} finally {
+				useTestDb(t.db);
+				await other.drop();
+			}
+		});
+
+		it('gives two ARCs with the same source ids different ids', async () => {
+			await importWithObservations(1);
+			await importWithObservations(2);
+			for (const table of ARC_SCOPED) {
+				const rows = await rowsOf(t.db, table);
+				const sourceIds = (arcId: number) =>
+					rows
+						.filter((r) => r.arc_id === arcId)
+						.map((r) => r.source_id)
+						.sort();
+				expect(sourceIds(2), table).toEqual(sourceIds(1)); // the same source ids ...
+				expect(new Set(rows.map((r) => r.id)).size, table).toBe(rows.length); // ... no shared id
+			}
+		});
+
+		it('keeps the ids on a re-import, and gives the same ids again after the tables were emptied', async () => {
+			await importWithObservations(1);
+			const ids = await rowIds(t.db, ARC_SCOPED);
+			await importWithObservations(1);
+			expect(await rowIds(t.db, ARC_SCOPED)).toEqual(ids);
+
+			await resetData(t.db);
+			await importWithObservations(1);
+			expect(await rowIds(t.db, ARC_SCOPED)).toEqual(ids);
+		});
+
+		it('refuses a row without a source id, and writes nothing', async () => {
+			await stageArc(t.db, 1, 'group/arc-1');
+			await expect(
+				loadEntities(emptyResult({ trials: [{ arcId: 1, sourceId: null, name: 'T' }] }), 1)
+			).rejects.toThrow(/trial row of ARC 1 has no sourceId/);
+			expect(await count('trial')).toBe(0);
+		});
+	});
+
 	describe('observations: time of day and collector', () => {
 		const spec = arcSpec({
 			studies: [

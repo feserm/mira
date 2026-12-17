@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { transformRoCrate } from './transform';
-import { compactTerm, parseObservationDate } from './observations';
+import { compactTerm, observationSourceId, parseObservationDate } from './observations';
 import { parseDelimited, readTable, UnsupportedFormatError } from './tabular';
 import { readDataFiles } from './datamap';
 import { arcSpec, roCrate, type MaterialSpec } from '$lib/server/test-support/arc-fixtures';
@@ -401,6 +401,44 @@ describe('transformRoCrate: observations from the datamap', () => {
 			`${PATH}|P-1|${r.observationVariables[0].sourceId}|2026-12-17T10:36:12.000Z`
 		);
 		expect(r.report.dataFiles[0].warnings).toEqual([]);
+	});
+
+	// FROZEN. The observation sourceId feeds the observation's deterministic DbId
+	// (src/lib/server/brapi/ids.ts): the write path hands that id to clients before the row is
+	// imported, so a change here gives every observation a new observationDbId. Do not update these
+	// strings to make the test pass; change the format only with a plan for the ids clients hold
+	// (docs/adr/0007-write-back-observations.md, section 11).
+	it('keeps the observation sourceId format path|sample|variable|instant (frozen: it feeds the DbIds)', async () => {
+		expect(
+			observationSourceId(
+				'assays/a/dataset/d.csv',
+				'P-1',
+				'variable:x|scale:Numerical::cm',
+				new Date('2026-12-17T11:36:12+0100')
+			)
+		).toBe('assays/a/dataset/d.csv|P-1|variable:x|scale:Numerical::cm|2026-12-17T10:36:12.000Z');
+		expect(observationSourceId('p', 's', 'v', 'row 4')).toBe('p|s|v|row 4');
+
+		const { crate, dataFiles } = crateWith(
+			[material('P-1')],
+			[
+				{
+					columns: [DATE_COLUMN, SAMPLE_COLUMN, PLANT_HEIGHT_COLUMN],
+					rows: [
+						['2026-12-17T11:36:12+0100', 'P-1', '10'],
+						['2026-12-17', 'P-1', '9'],
+						['', 'P-1', '8']
+					],
+					samples: [{ name: 'P-1' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+		expect(r.observations.map((o) => o.sourceId)).toEqual([
+			'assays/pheno/dataset/data.txt|P-1|variable:plant height|scale:Numerical::centimeter|2026-12-17T10:36:12.000Z',
+			'assays/pheno/dataset/data.txt|P-1|variable:plant height|scale:Numerical::centimeter|2026-12-17T00:00:00.000Z',
+			'assays/pheno/dataset/data.txt|P-1|variable:plant height|scale:Numerical::centimeter|row 4'
+		]);
 	});
 
 	it('gives the same observation the same key however its offset is written', async () => {

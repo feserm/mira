@@ -32,23 +32,23 @@ From the spikes and captures (details in the ADR's Context):
 
 ## Stories
 
-| #   | Story                                          | Depends on | Size   | State             |
-| --- | ---------------------------------------------- | ---------- | ------ | ----------------- |
-| W1  | Reader: datetimes, collector, `row=` selectors | none       | small  | done, uncommitted |
-| W2  | Deterministic IDs                              | none       | small  | open              |
-| W3  | CORS for BrAPI, and a `write` scope on tokens  | none       | medium | **next**          |
-| W4  | Write credential per ARC, and readiness check  | W3         | large  | open              |
-| W5  | `POST /observationunits` (resolve only)        | W3         | small  | open              |
-| W6  | Batch planner (pure: what to append where)     | W1         | large  | open              |
-| W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | open              |
-| W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open              |
-| W9  | Re-import after the ARC's CI                   | W7         | medium | open              |
-| W10 | End-to-end acceptance, docs, release           | all        | medium | open              |
+| #   | Story                                          | Depends on | Size   | State |
+| --- | ---------------------------------------------- | ---------- | ------ | ----- |
+| W1  | Reader: datetimes, collector, `row=` selectors | none       | small  | done  |
+| W2  | Deterministic IDs                              | none       | small  | done  |
+| W3  | CORS for BrAPI, and a `write` scope on tokens  | none       | medium | done  |
+| W4  | Write credential per ARC, and readiness check  | W3         | large  | open  |
+| W5  | `POST /observationunits` (resolve only)        | W3         | small  | open  |
+| W6  | Batch planner (pure: what to append where)     | W1         | large  | open  |
+| W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | open  |
+| W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open  |
+| W9  | Re-import after the ARC's CI                   | W7         | medium | open  |
+| W10 | End-to-end acceptance, docs, release           | all        | medium | open  |
 
 W2, W3 and W6 can run in parallel. W6 is the riskiest piece of logic and has no external
 dependency, so it is worth starting early.
 
-### W1. Reader (done, not committed)
+### W1. Reader (done)
 
 `parseObservationDate` reads full ISO datetimes, with or without a colon in the offset, as UTC.
 A datetime without an offset is read as UTC, not as the server's local time. The collector comes
@@ -57,12 +57,10 @@ placed by `row=` selector, counting records, not lines. Files: `etl/datamap.ts`,
 `etl/observations.ts`, tests in `observations.test.ts` and `load.test.ts`, and the fixture
 builder `test-support/datamap-fixtures.ts`.
 
-Left: commit it.
-
 ### W2. Deterministic IDs
 
 **Why:** the `POST /observations` response must carry the `observationDbId` that a later `GET`
-serves, but the row only reaches the database with the next import. Today IDs are random
+serves, but the row only reaches the database with the next import. IDs were random
 (`defaultRandom()`) and only kept stable by the upsert.
 
 - In `load.ts` `upsertArcScoped`: set `id = uuidv5(`${arcId}|${table}|${sourceId}`, MIRA_NAMESPACE)`
@@ -79,7 +77,15 @@ serves, but the row only reaches the database with the next import. Today IDs ar
 - Tests: the same ARC imported into two empty databases gets the same IDs. Two ARCs with the same
   source IDs get different IDs.
 
-### W3. CORS and the token `write` scope (next)
+Done: `brapi/ids.ts` (`brapiId`, v5 on `node:crypto` SHA-1, checked against RFC 9562
+vectors), `upsertArcScoped` sets the id for every arc-scoped table and refuses a row without a
+`sourceId`, `observationSourceId` in `etl/observations.ts` with a freeze test. The documented step is
+migration `0012_deterministic_ids` (empties the BrAPI tables and queues a rebuild, as 0010 did), not an
+operator step: the upsert never rewrites an id, so a skipped step would leave random ids that W8's
+answers never match. Link tables (`trial_contact`, `study_contact`, `study_observation_variable`) keep
+random ids: they have no `arc_id` or `source_id` and their ids are never served.
+
+### W3. CORS and the token `write` scope (done)
 
 **CORS** ([ADR 0007](adr/0007-write-back-observations.md) section 10). GridScore is a browser app
 and sends credentials, and MIRA sends no CORS headers today, so GridScore cannot even read from
@@ -276,40 +282,3 @@ for each assay, the assay rows to append, plus the per-observation outcome) or "
 Creating units or variables (GridScore workflow 2), the merge-request mode, webhooks for
 pushes MIRA did not make, the pull path (harvesting a BrAPI server), `PUT /observations`, and a
 "latest value only" read view.
-
-## Prompt for the next session (W3)
-
-Paste into a new Claude Code session in this repository:
-
-```text
-Implement story W3 of docs/write-back-plan.md: CORS for the BrAPI routes and a `write` scope on
-MIRA API tokens. Read first: docs/write-back-plan.md (W3), docs/adr/0007-write-back-observations.md
-(section 10, and section 8 for the scope), docs/adr/0001-api-tokens.md, docs/security-headers.md,
-src/hooks.server.ts, src/lib/server/brapi/auth.ts, src/lib/server/api-token.ts,
-src/lib/server/db/schema/api-token.ts, src/lib/server/env-schema.ts and src/routes/account/tokens/.
-
-Why: GridScore (https://gridscore.hutton.ac.uk) is a browser app that calls BrAPI with axios
-`withCredentials`, so it needs `Access-Control-Allow-Credentials: true` and an echoed origin. MIRA
-sends no CORS headers today. BrAPI routes also accept the session cookie, so CORS headers must never
-be sent for a cookie-only request: only for requests carrying an Authorization header (or a
-preflight that asks for it) from an allowlisted origin (new env BRAPI_CORS_ORIGINS, exact origins,
-default the GridScore origin). Answer OPTIONS preflights for /[repo]/brapi/v2/** in hooks.server.ts
-before the better-auth handler, keep the security headers on every response, and keep preflights
-out of the request log and metrics.
-
-Scope: migration adding api_token.scopes (text[] default '{read}', values read|write, write implies
-read); a checkbox on /account/tokens (off by default) and the scope in the list; a write check that
-W5/W8 will call: a token without write is a 403 in the BrAPI envelope, a session cookie is a 403.
-No write endpoint exists yet: add the check and its tests only. Amend ADR 0001 with one dated line
-and add a CORS section to docs/security-headers.md; document the env var in .env.example and the
-Helm values.
-
-Rules: follow CLAUDE.md (pnpm; Svelte MCP tools for every Svelte edit, run svelte-autofixer until
-clean). Tests: preflight allowed/unknown origin/without authorization; cookie-only cross-origin GET
-gets no CORS headers; token GET from an allowed origin gets them; read token vs write token vs
-cookie on the write check; the token form creates both kinds; env validation. Finish with pnpm
-check, pnpm lint and the server tests with TEST_DATABASE_URL set to the local Postgres from .env
-(database suites are skipped without it); the browser test project may not start in this
-environment (missing libatk), say so if it happens. Work on a new branch; do not commit or push
-until I ask. Report what changed, test results, and anything you could not verify.
-```

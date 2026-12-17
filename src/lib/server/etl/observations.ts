@@ -481,6 +481,27 @@ function readStaged(
 }
 
 /**
+ * The sourceId of one observation: `path|sample|variable|instant`, the data file's path, the
+ * observation unit's sample name (its sourceId), the variable's sourceId, and the instant as a UTC
+ * ISO string (`Date.toISOString()`, milliseconds included). A row whose date cannot be read keeps
+ * the raw cell, and a row without a date `row <n>`, in place of the instant.
+ *
+ * **Frozen** (docs/adr/0007-write-back-observations.md, section 11): it feeds the observation's
+ * deterministic DbId (src/lib/server/brapi/ids.ts), which the write path hands to clients before the
+ * row is imported. Any change gives every observation a new observationDbId. observations.test.ts
+ * fails when it changes.
+ */
+export function observationSourceId(
+	path: string,
+	sample: string,
+	variableSourceId: string,
+	instant: Date | string
+): string {
+	const key = instant instanceof Date ? instant.toISOString() : instant;
+	return `${path}|${sample}|${variableSourceId}|${key}`;
+}
+
+/**
  * @param units observation units by sample name (their sourceId), with the study each belongs to
  */
 export function buildObservations(
@@ -600,7 +621,7 @@ export function buildObservations(
 			const rawDate = dateColumn ? (cells[dateColumn.col - 1] ?? '').trim() : '';
 			const timestamp = rawDate ? parseObservationDate(rawDate) : undefined;
 			if (rawDate && !timestamp) unparsedDates++;
-			const dateKey = timestamp ? timestamp.toISOString() : rawDate || `row ${rowNumber}`;
+			const dateKey = timestamp ?? (rawDate || `row ${rowNumber}`);
 
 			for (const vc of columns) {
 				const scale = specByScaleId.get(vc.scale.sourceId)!;
@@ -616,7 +637,12 @@ export function buildObservations(
 					invalid.set(key, entry);
 					continue;
 				}
-				const sourceId = `${file.path}|${match.sample}|${vc.variableSourceId}|${dateKey}`;
+				const sourceId = observationSourceId(
+					file.path,
+					match.sample,
+					vc.variableSourceId!,
+					dateKey
+				);
 				if (seen.has(sourceId)) {
 					duplicates++;
 					continue;
