@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { contact, germplasm, location, observationUnit, study, trial } from '$lib/server/db/schema';
+import {
+	contact,
+	germplasm,
+	location,
+	observation,
+	observationUnit,
+	study,
+	trial
+} from '$lib/server/db/schema';
 import {
 	arcSpec,
 	GREENHOUSE_COMMENTS,
@@ -11,6 +19,7 @@ import {
 	roCrate,
 	type ArcSpec
 } from '$lib/server/test-support/arc-fixtures';
+import { PLANT_HEIGHT_COLUMN, DATE_COLUMN } from '$lib/server/test-support/datamap-fixtures';
 import { useTestDb } from '$lib/server/test-support/db-mock';
 import {
 	createDmlTestDb,
@@ -580,6 +589,62 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 				.where(sql`${germplasm.germplasmName} = 'Seed-A'`);
 			const tag = theTrial.name.endsWith('a') ? 'a' : 'b';
 			expect([s1.name, seedA.species]).toEqual([`study ${tag}`, tag]);
+		});
+	});
+	describe('observations: time of day and collector', () => {
+		const spec = arcSpec({
+			studies: [
+				{
+					identifier: 'S1',
+					title: 'Field',
+					materials: ['P-1', 'P-2'].map((sample) => ({
+						source: 'Seed-A',
+						genus: 'Zea',
+						species: 'mays',
+						sample
+					}))
+				}
+			]
+		});
+		const datamap = {
+			path: 'assays/pheno/dataset/data.txt',
+			columns: [DATE_COLUMN, PLANT_HEIGHT_COLUMN],
+			// Two sessions of P-1 on one day (rows 2 and 3, as appended write-backs would be), and an older
+			// row of P-2 with a date only, linked to the whole file.
+			rows: [
+				['2026-12-17T11:36:12+0100', '10'],
+				['2026-12-17T13:01:10+0100', '12'],
+				['2026-12-17', '9']
+			],
+			samples: [
+				{ name: 'P-1', rows: '2', collector: 'Sebastian R.' },
+				{ name: 'P-1', rows: '3', collector: 'Paul S.' },
+				{ name: 'P-2', rows: '4' }
+			]
+		};
+		const stored = async () =>
+			(await t.db.select().from(observation).where(eq(observation.arcId, 1))).map((o) => ({
+				value: o.value,
+				collector: o.collector,
+				at: o.observationTimestamp?.toISOString()
+			}));
+
+		it('stores the instant, to the second, and the collector, and a re-import changes nothing', async () => {
+			await importArc(t.db, { arcId: 1, path: 'group/arc-1', spec, datamaps: [datamap] });
+			const first = await stored();
+			expect(first).toEqual(
+				expect.arrayContaining([
+					{ value: '10', collector: 'Sebastian R.', at: '2026-12-17T10:36:12.000Z' },
+					{ value: '12', collector: 'Paul S.', at: '2026-12-17T12:01:10.000Z' },
+					{ value: '9', collector: null, at: '2026-12-17T00:00:00.000Z' }
+				])
+			);
+			expect(first).toHaveLength(3);
+			const ids = await rowIds(t.db, ['observation']);
+
+			await importArc(t.db, { arcId: 1, path: 'group/arc-1', spec, datamaps: [datamap] });
+			expect(await stored()).toHaveLength(3);
+			expect(await rowIds(t.db, ['observation'])).toEqual(ids);
 		});
 	});
 });

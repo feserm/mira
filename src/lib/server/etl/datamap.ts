@@ -9,7 +9,8 @@
  *   File "assays/x/dataset/data.txt#col=5"                (RFC 7111 selector), pattern = data type term
  *     about -> PropertyValue "FragmentDescriptor"         value = label, alternateName = header in the
  *                                                         file, valueReference = term, unitText/unitCode
- *   LabProcess  object -> Sample, result -> File (possibly "...#row=N", then only that row)
+ *   LabProcess  object -> Sample, result -> File (possibly "...#row=N", then only that row),
+ *               agent -> Person (the assay table's Performer column: who collected the row)
  */
 
 export interface DatamapColumn {
@@ -32,6 +33,10 @@ export interface SampleLink {
 	/** Rows (1-based, the header being row 1, as in RFC 7111) this sample owns, when the process
 	 *  result carries a `row=` selector. Undefined when it points at the whole file. */
 	rows?: { from: number; to: number };
+	/** Who collected it: the process's agent (the assay table's Performer column). Undefined for a
+	 *  process without an agent and for the nameless agent ARCtrl gives every row of an assay once
+	 *  that assay has a Performer column. */
+	collector?: string;
 }
 
 export interface DataFileRef {
@@ -73,6 +78,21 @@ function rowRange(selector: string | undefined): { from: number; to: number } | 
 	if (!match) return undefined;
 	const from = Number(match[1]);
 	return { from, to: match[2] ? Number(match[2]) : from };
+}
+
+/** The name of a process's agent(s), "First Last" or whatever the Performer cell said (ARCtrl
+ *  stores the cell text as given name only). A Person without a name is no collector. */
+function collectorOf(process: Node, byId: Map<string, Node>): string | undefined {
+	const names = asArray(process.agent)
+		.map((ref) => byId.get(idOf(ref) ?? ''))
+		.filter((person): person is Node => !!person)
+		.map(
+			(person) =>
+				[str(person.givenName), str(person.familyName)].filter(Boolean).join(' ') ||
+				str(person.name)
+		)
+		.filter((name): name is string => !!name);
+	return names.length ? [...new Set(names)].join('; ') : undefined;
 }
 
 function graphOf(rawRoCrate: unknown): Node[] {
@@ -131,6 +151,7 @@ export function readDataFiles(rawRoCrate: unknown): DataFileRef[] {
 			.map((sample) => str(sample.name))
 			.filter((name): name is string => !!name);
 		if (sampleNames.length === 0) continue;
+		const collector = collectorOf(node, byId);
 
 		for (const result of asArray(node.result)) {
 			const resultId = idOf(result);
@@ -139,7 +160,7 @@ export function readDataFiles(rawRoCrate: unknown): DataFileRef[] {
 			const file = files.get(path);
 			if (!file) continue;
 			const rows = rowRange(selector);
-			for (const sampleName of sampleNames) file.samples.push({ sampleName, rows });
+			for (const sampleName of sampleNames) file.samples.push({ sampleName, rows, collector });
 		}
 	}
 

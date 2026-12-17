@@ -20,8 +20,10 @@ export interface DatamapSpec {
 	columns: DatamapColumnSpec[];
 	/** Data rows, without the header (built from the columns). */
 	rows: string[][];
-	/** Samples (by name, as in the study tables) the file belongs to; `rows` adds a `row=` selector. */
-	samples: { name: string; rows?: string }[];
+	/** Samples (by name, as in the study tables) the file belongs to; `rows` adds a `row=` selector.
+	 *  `collector` adds the process's agent (the assay's Performer column): a name, or `''` for the
+	 *  nameless agent ARCtrl gives every row once the assay has a Performer column. */
+	samples: { name: string; rows?: string; collector?: string }[];
 	delimiter?: string;
 }
 
@@ -86,11 +88,21 @@ export function addDatamap(
 	});
 	graph.push({ '@id': spec.path, '@type': 'File', name: spec.path, hasPart: parts });
 	spec.samples.forEach((sample, i) => {
+		const agent: Node | undefined =
+			sample.collector === undefined
+				? undefined
+				: {
+						'@id': `#Person_${sample.collector}`,
+						'@type': 'Person',
+						...(sample.collector ? { givenName: sample.collector } : {})
+					};
+		if (agent) graph.push(agent);
 		graph.push({
 			'@id': `#Process_datamap_${spec.path}_${i}`,
 			'@type': 'LabProcess',
 			name: `phenotyping_${i}`,
 			object: { '@id': sampleId(sample.name) },
+			...(agent ? { agent: { '@id': agent['@id'] } } : {}),
 			result: { '@id': sample.rows ? `${spec.path}#row=${sample.rows}` : spec.path }
 		});
 	});
