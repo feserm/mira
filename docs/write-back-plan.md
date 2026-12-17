@@ -39,7 +39,7 @@ From the spikes and captures (details in the ADR's Context):
 | W2  | Deterministic IDs                              | none       | small  | done  |
 | W3  | CORS for BrAPI, and a `write` scope on tokens  | none       | medium | done  |
 | W4  | Write credential per ARC, and readiness check  | W3         | large  | open  |
-| W5  | `POST /observationunits` (resolve only)        | W3         | small  | open  |
+| W5  | `POST /observationunits` (resolve only)        | W3         | small  | done  |
 | W6  | Batch planner (pure: what to append where)     | W1         | large  | done  |
 | W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | open  |
 | W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open  |
@@ -162,6 +162,22 @@ GridScore.
   out. Never create a unit, and never change a stored one.
 - The body is limited in size (1,100 units with nested observations is about 380 KB; allow 5 MB).
 - Fixture tests from the anonymized captures (A12 body in, expected reply out).
+
+Done: the `POST` in `observationunits/+server.ts`, the matching in `write/resolve-units.ts` (pure), and
+`brapi/body.ts` (`readJsonBody`, counts bytes as they arrive, 413 over 5 MB, 400 for bad JSON). Choices
+beyond the bullets:
+
+- Coordinates are compared as text after trimming, with integers read as numbers (`"07"` is `7`).
+  Only units of this ARC are searched, so a `studyDbId` of another ARC's study matches nothing.
+- A field GridScore does not send gets BrAPI's empty default (`additionalInfo: {}`,
+  `externalReferences: []`), as in the mock replies GridScore accepted. Everything it sent is echoed.
+- Per-unit errors name the index, study and position, and say that MIRA does not create units.
+- adapter-node's `BODY_SIZE_LIMIT` (512 KB by default, not set by the chart) applies before the handler
+  sees the body. The B2 units body is 376 KB. **Open:** raise it for the deployment before W8, or
+  accept 512 KB per request.
+- Fixtures: `fixtures/gridscore/a12-units.json` (five exports) and `b2-units.json` (the same 24 plots
+  as `b2-export.json`), from `make-fixtures.py` with the same name mapping as the observation bodies.
+  `arc-access.test.ts` now also lists the `POST` handlers from the file system.
 
 ### W6. Batch planner (pure)
 

@@ -35,6 +35,10 @@ export interface MaterialSpec {
 	/** "external reference identifier" characteristic (MIAPPE biological material external ID);
 	 *  the column is only added when some material has one */
 	externalId?: string;
+	/** "Row" and "Column" characteristics (the unit's grid position, `positionCoordinateY`/`X`); each
+	 *  column is only added when some material has one */
+	row?: string;
+	column?: string;
 }
 
 export interface StudySpec {
@@ -182,6 +186,18 @@ function growthTable(materials: MaterialSpec[]): ArcTable {
 		table.AddColumn(
 			CompositeHeader.characteristic(term('external reference identifier', 'MS', 'MS:1000878')),
 			col((m) => CompositeCell.createTermFromString(m.externalId ?? ''))
+		);
+	}
+	if (materials.some((m) => m.row !== undefined)) {
+		table.AddColumn(
+			CompositeHeader.characteristic(term('Row', 'NCIT', 'NCIT:C43378')),
+			col((m) => CompositeCell.createTermFromString(m.row ?? ''))
+		);
+	}
+	if (materials.some((m) => m.column !== undefined)) {
+		table.AddColumn(
+			CompositeHeader.characteristic(term('Column', 'NCIT', 'NCIT:C61516')),
+			col((m) => CompositeCell.createTermFromString(m.column ?? ''))
 		);
 	}
 	table.AddColumn(

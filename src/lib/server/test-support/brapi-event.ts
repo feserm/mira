@@ -48,6 +48,10 @@ export interface CallOptions {
 	locals?: Locals;
 	/** request headers, e.g. `bearer(token)` */
 	headers?: Record<string, string>;
+	/** default GET; a `body` alone means POST */
+	method?: string;
+	/** sent as JSON, or as is when it is a string */
+	body?: unknown;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,7 +66,19 @@ export async function callBrapi(handler: BrapiHandler, opts: CallOptions): Promi
 		locals,
 		params: { repo: opts.repo, ...opts.params },
 		url,
-		request: new Request(url, { headers: opts.headers }),
+		request: new Request(url, {
+			method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
+			headers: {
+				...(opts.body === undefined ? {} : { 'content-type': 'application/json' }),
+				...opts.headers
+			},
+			body:
+				opts.body === undefined
+					? undefined
+					: typeof opts.body === 'string'
+						? opts.body
+						: JSON.stringify(opts.body)
+		}),
 		setHeaders: (h: Record<string, string>) => {
 			for (const [k, v] of Object.entries(h)) headers[k.toLowerCase()] = v;
 		}

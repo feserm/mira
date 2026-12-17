@@ -1,0 +1,1865 @@
+{
+ "note": "GridScore POST /observationunits body, capture B2 (historical trial import), anonymized, trimmed to the 24 plots of b2-export.json.",
+ "units": [
+  {
+   "germplasmDbId": "germplasm-G01",
+   "germplasmName": "G01",
+   "observationUnitPosition": {
+    "entryType": "CHECK",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "1",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-13",
+     "observationTimeStamp": "2020-06-13T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-19",
+     "observationTimeStamp": "2020-06-19T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-01",
+     "observationTimeStamp": "2020-08-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "84.5",
+     "observationTimeStamp": "2020-08-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G04",
+   "germplasmName": "G04",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "2",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-07",
+     "observationTimeStamp": "2020-06-07T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-16",
+     "observationTimeStamp": "2020-06-16T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-06",
+     "observationTimeStamp": "2020-08-06T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "80",
+     "observationTimeStamp": "2020-08-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G05",
+   "germplasmName": "G05",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "3",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G05",
+     "germplasmName": "G05",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-15",
+     "observationTimeStamp": "2020-06-15T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G05",
+     "germplasmName": "G05",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-22",
+     "observationTimeStamp": "2020-06-22T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G05",
+     "germplasmName": "G05",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-03",
+     "observationTimeStamp": "2020-08-03T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G05",
+     "germplasmName": "G05",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "81.5",
+     "observationTimeStamp": "2020-08-21T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G06",
+   "germplasmName": "G06",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "4",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G06",
+     "germplasmName": "G06",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-09",
+     "observationTimeStamp": "2020-06-09T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G06",
+     "germplasmName": "G06",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-15",
+     "observationTimeStamp": "2020-06-15T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G06",
+     "germplasmName": "G06",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-29",
+     "observationTimeStamp": "2020-07-29T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G06",
+     "germplasmName": "G06",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "96.5",
+     "observationTimeStamp": "2020-08-28T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G06",
+     "germplasmName": "G06",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "6",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G01",
+   "germplasmName": "G01",
+   "observationUnitPosition": {
+    "entryType": "CHECK",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "5",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-16",
+     "observationTimeStamp": "2020-06-16T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-23",
+     "observationTimeStamp": "2020-06-23T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-09",
+     "observationTimeStamp": "2020-08-09T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "82",
+     "observationTimeStamp": "2020-08-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G01",
+     "germplasmName": "G01",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G07",
+   "germplasmName": "G07",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "6",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G07",
+     "germplasmName": "G07",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-14",
+     "observationTimeStamp": "2020-06-14T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G07",
+     "germplasmName": "G07",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-21",
+     "observationTimeStamp": "2020-06-21T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G07",
+     "germplasmName": "G07",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-03",
+     "observationTimeStamp": "2020-08-03T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G07",
+     "germplasmName": "G07",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "90",
+     "observationTimeStamp": "2020-08-22T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G07",
+     "germplasmName": "G07",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G08",
+   "germplasmName": "G08",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "7",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G08",
+     "germplasmName": "G08",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-13",
+     "observationTimeStamp": "2020-06-13T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G08",
+     "germplasmName": "G08",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-20",
+     "observationTimeStamp": "2020-06-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G08",
+     "germplasmName": "G08",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-30",
+     "observationTimeStamp": "2020-07-30T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G08",
+     "germplasmName": "G08",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "91.5",
+     "observationTimeStamp": "2020-08-28T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G08",
+     "germplasmName": "G08",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G09",
+   "germplasmName": "G09",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "8",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "1",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G09",
+     "germplasmName": "G09",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-07",
+     "observationTimeStamp": "2020-06-07T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G09",
+     "germplasmName": "G09",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-16",
+     "observationTimeStamp": "2020-06-16T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G09",
+     "germplasmName": "G09",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-26",
+     "observationTimeStamp": "2020-07-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G09",
+     "germplasmName": "G09",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "76.5",
+     "observationTimeStamp": "2020-08-29T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G09",
+     "germplasmName": "G09",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G10",
+   "germplasmName": "G10",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "1",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G10",
+     "germplasmName": "G10",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-05",
+     "observationTimeStamp": "2020-06-05T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G10",
+     "germplasmName": "G10",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-15",
+     "observationTimeStamp": "2020-06-15T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G10",
+     "germplasmName": "G10",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-05",
+     "observationTimeStamp": "2020-08-05T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G10",
+     "germplasmName": "G10",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "65",
+     "observationTimeStamp": "2020-08-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G10",
+     "germplasmName": "G10",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G11",
+   "germplasmName": "G11",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "2",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G11",
+     "germplasmName": "G11",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-18",
+     "observationTimeStamp": "2020-06-18T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G11",
+     "germplasmName": "G11",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-24",
+     "observationTimeStamp": "2020-06-24T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G11",
+     "germplasmName": "G11",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-06",
+     "observationTimeStamp": "2020-08-06T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G11",
+     "germplasmName": "G11",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "92",
+     "observationTimeStamp": "2020-08-24T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G11",
+     "germplasmName": "G11",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G12",
+   "germplasmName": "G12",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "3",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G12",
+     "germplasmName": "G12",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-11",
+     "observationTimeStamp": "2020-06-11T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G12",
+     "germplasmName": "G12",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-17",
+     "observationTimeStamp": "2020-06-17T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G12",
+     "germplasmName": "G12",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-03",
+     "observationTimeStamp": "2020-08-03T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G12",
+     "germplasmName": "G12",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "94",
+     "observationTimeStamp": "2020-08-22T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G13",
+   "germplasmName": "G13",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "4",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G13",
+     "germplasmName": "G13",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-17",
+     "observationTimeStamp": "2020-06-17T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G13",
+     "germplasmName": "G13",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-23",
+     "observationTimeStamp": "2020-06-23T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G13",
+     "germplasmName": "G13",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-08",
+     "observationTimeStamp": "2020-08-08T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G13",
+     "germplasmName": "G13",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "77.5",
+     "observationTimeStamp": "2020-08-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G14",
+   "germplasmName": "G14",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "5",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G14",
+     "germplasmName": "G14",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-09",
+     "observationTimeStamp": "2020-06-09T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G14",
+     "germplasmName": "G14",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-19",
+     "observationTimeStamp": "2020-06-19T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G14",
+     "germplasmName": "G14",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-04",
+     "observationTimeStamp": "2020-08-04T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G14",
+     "germplasmName": "G14",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "81.5",
+     "observationTimeStamp": "2020-08-22T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G14",
+     "germplasmName": "G14",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G15",
+   "germplasmName": "G15",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "6",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G15",
+     "germplasmName": "G15",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-13",
+     "observationTimeStamp": "2020-06-13T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G15",
+     "germplasmName": "G15",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-19",
+     "observationTimeStamp": "2020-06-19T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G15",
+     "germplasmName": "G15",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-03",
+     "observationTimeStamp": "2020-08-03T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G15",
+     "germplasmName": "G15",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "87.5",
+     "observationTimeStamp": "2020-08-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G15",
+     "germplasmName": "G15",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G16",
+   "germplasmName": "G16",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "7",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G16",
+     "germplasmName": "G16",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-13",
+     "observationTimeStamp": "2020-06-13T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G16",
+     "germplasmName": "G16",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-17",
+     "observationTimeStamp": "2020-06-17T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G16",
+     "germplasmName": "G16",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-31",
+     "observationTimeStamp": "2020-07-31T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G16",
+     "germplasmName": "G16",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "102",
+     "observationTimeStamp": "2020-08-29T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G16",
+     "germplasmName": "G16",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "6",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G17",
+   "germplasmName": "G17",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "8",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "2",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G17",
+     "germplasmName": "G17",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-05",
+     "observationTimeStamp": "2020-06-05T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G17",
+     "germplasmName": "G17",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-14",
+     "observationTimeStamp": "2020-06-14T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G17",
+     "germplasmName": "G17",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-24",
+     "observationTimeStamp": "2020-07-24T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G17",
+     "germplasmName": "G17",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "93",
+     "observationTimeStamp": "2020-08-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G17",
+     "germplasmName": "G17",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "6",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G18",
+   "germplasmName": "G18",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "1",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G18",
+     "germplasmName": "G18",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-05",
+     "observationTimeStamp": "2020-06-05T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G18",
+     "germplasmName": "G18",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-11",
+     "observationTimeStamp": "2020-06-11T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G18",
+     "germplasmName": "G18",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-20",
+     "observationTimeStamp": "2020-07-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G18",
+     "germplasmName": "G18",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "88.5",
+     "observationTimeStamp": "2020-08-21T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G18",
+     "germplasmName": "G18",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "6",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G19",
+   "germplasmName": "G19",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "2",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G19",
+     "germplasmName": "G19",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-09",
+     "observationTimeStamp": "2020-06-09T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G19",
+     "germplasmName": "G19",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-16",
+     "observationTimeStamp": "2020-06-16T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G19",
+     "germplasmName": "G19",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-04",
+     "observationTimeStamp": "2020-08-04T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G19",
+     "germplasmName": "G19",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "93",
+     "observationTimeStamp": "2020-08-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G20",
+   "germplasmName": "G20",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "3",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G20",
+     "germplasmName": "G20",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-03",
+     "observationTimeStamp": "2020-06-03T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G20",
+     "germplasmName": "G20",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-14",
+     "observationTimeStamp": "2020-06-14T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G20",
+     "germplasmName": "G20",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-01",
+     "observationTimeStamp": "2020-08-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G20",
+     "germplasmName": "G20",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "90.5",
+     "observationTimeStamp": "2020-08-29T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G20",
+     "germplasmName": "G20",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "6",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G04",
+   "germplasmName": "G04",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "4",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-03",
+     "observationTimeStamp": "2020-06-03T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-14",
+     "observationTimeStamp": "2020-06-14T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-30",
+     "observationTimeStamp": "2020-07-30T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "66.5",
+     "observationTimeStamp": "2020-08-29T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G04",
+     "germplasmName": "G04",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G21",
+   "germplasmName": "G21",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "5",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-13",
+     "observationTimeStamp": "2020-06-13T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-19",
+     "observationTimeStamp": "2020-06-19T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-23",
+     "observationTimeStamp": "2020-07-23T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "92.5",
+     "observationTimeStamp": "2020-08-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G22",
+   "germplasmName": "G22",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "6",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G22",
+     "germplasmName": "G22",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-13",
+     "observationTimeStamp": "2020-06-13T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G22",
+     "germplasmName": "G22",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-21",
+     "observationTimeStamp": "2020-06-21T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G22",
+     "germplasmName": "G22",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-08-02",
+     "observationTimeStamp": "2020-08-02T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G22",
+     "germplasmName": "G22",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "70.5",
+     "observationTimeStamp": "2020-08-22T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G22",
+     "germplasmName": "G22",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G23",
+   "germplasmName": "G23",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "7",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "2"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G23",
+     "germplasmName": "G23",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-07",
+     "observationTimeStamp": "2020-06-07T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G23",
+     "germplasmName": "G23",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-19",
+     "observationTimeStamp": "2020-06-19T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G23",
+     "germplasmName": "G23",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-27",
+     "observationTimeStamp": "2020-07-27T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G23",
+     "germplasmName": "G23",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "80.5",
+     "observationTimeStamp": "2020-08-27T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G23",
+     "germplasmName": "G23",
+     "observationVariableDbId": "var-row-type",
+     "observationVariableName": "Row type",
+     "studyDbId": "study-1",
+     "value": "2",
+     "observationTimeStamp": "2020-09-01T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  },
+  {
+   "germplasmDbId": "germplasm-G21",
+   "germplasmName": "G21",
+   "observationUnitPosition": {
+    "entryType": "TEST",
+    "positionCoordinateXType": "GRID_COL",
+    "positionCoordinateX": "8",
+    "positionCoordinateYType": "GRID_ROW",
+    "positionCoordinateY": "3",
+    "observationLevel": {
+     "levelName": "rep",
+     "levelCode": "1"
+    }
+   },
+   "programDbId": "program-1",
+   "trialDbId": "trial-1",
+   "studyDbId": "study-1",
+   "observations": [
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-awn-tipping",
+     "observationVariableName": "Awn tipping",
+     "studyDbId": "study-1",
+     "value": "2020-06-15",
+     "observationTimeStamp": "2020-06-15T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-heading",
+     "observationVariableName": "Heading",
+     "studyDbId": "study-1",
+     "value": "2020-06-20",
+     "observationTimeStamp": "2020-06-20T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-maturity",
+     "observationVariableName": "Maturity",
+     "studyDbId": "study-1",
+     "value": "2020-07-26",
+     "observationTimeStamp": "2020-07-26T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    },
+    {
+     "germplasmDbId": "germplasm-G21",
+     "germplasmName": "G21",
+     "observationVariableDbId": "var-plant-height",
+     "observationVariableName": "Plant height",
+     "studyDbId": "study-1",
+     "value": "85.5",
+     "observationTimeStamp": "2020-08-25T02:00:00+0200",
+     "additionalInfo": {
+      "traitMType": "single"
+     }
+    }
+   ]
+  }
+ ]
+}
