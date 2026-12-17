@@ -54,19 +54,12 @@ export const PLANT_HEIGHT_COLUMN: DatamapColumnSpec = {
 
 type Node = Record<string, unknown>;
 
-export function addDatamap(
-	crate: Record<string, unknown>,
-	spec: DatamapSpec
-): { crate: Record<string, unknown>; dataFile: StagedDataFile } {
-	const graph = [...(crate['@graph'] as Node[])];
-	const sampleId = (name: string) => {
-		const sample = graph.find((n) => n.name === name && [n['@type']].flat().includes('Sample'));
-		if (!sample) throw new Error(`no Sample named "${name}" in the crate`);
-		return sample['@id'] as string;
-	};
-
-	const parts = spec.columns.map((column, i) => {
-		const id = `${spec.path}#col=${i + 1}`;
+/** Adds the datamap's column descriptions of the file `path` to a crate graph (in place): one
+ *  `path#col=N` fragment per column, with its descriptor, listed in the file node's `hasPart`. The
+ *  file node is created, or extended when ARCtrl already made one (as the output of an assay row). */
+export function addColumnDescriptors(graph: Node[], path: string, columns: DatamapColumnSpec[]) {
+	const parts = columns.map((column, i) => {
+		const id = `${path}#col=${i + 1}`;
 		const descriptor: Node = {
 			'@id': `#Descriptor_${id}`,
 			'@type': 'PropertyValue',
@@ -86,7 +79,26 @@ export function addDatamap(
 		});
 		return { '@id': id };
 	});
-	graph.push({ '@id': spec.path, '@type': 'File', name: spec.path, hasPart: parts });
+	const index = graph.findIndex((n) => n['@id'] === path);
+	if (index === -1) {
+		graph.push({ '@id': path, '@type': 'File', name: path, hasPart: parts });
+	} else {
+		graph[index] = { ...graph[index], hasPart: [graph[index].hasPart ?? [], parts].flat() };
+	}
+}
+
+export function addDatamap(
+	crate: Record<string, unknown>,
+	spec: DatamapSpec
+): { crate: Record<string, unknown>; dataFile: StagedDataFile } {
+	const graph = [...(crate['@graph'] as Node[])];
+	const sampleId = (name: string) => {
+		const sample = graph.find((n) => n.name === name && [n['@type']].flat().includes('Sample'));
+		if (!sample) throw new Error(`no Sample named "${name}" in the crate`);
+		return sample['@id'] as string;
+	};
+
+	addColumnDescriptors(graph, spec.path, spec.columns);
 	spec.samples.forEach((sample, i) => {
 		const agent: Node | undefined =
 			sample.collector === undefined

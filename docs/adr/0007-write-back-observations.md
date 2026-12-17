@@ -25,7 +25,7 @@ The decision rests on spikes against the real PLANTdataHUB (GitLab 19.6, communi
 - The commits API **converts a created file to an LFS pointer, but not an updated one**: appending through the API stores the whole file in git and the file silently stops being an LFS file. An append needs the manual path: download the content, append, upload the object through the LFS batch API, commit the pointer text with `last_commit_id`. Verified end to end.
 - `last_commit_id` on an update gives optimistic concurrency (a stale one is rejected). A commit takes about one second, `[skip ci]` suppresses a pipeline, and a branch created through the API starts one (create it inside the commit with `start_branch`).
 - **`main` is protected for pushes by Maintainers only**, by default. The instance runs the community edition: only role-based rules exist, no per-user exceptions.
-- ARCtrl round-trips `isa.assay.xlsx` without loss (7 real workbooks, 0 cells changed) and can add rows, `Performer` columns and `file#row=N` selectors that it reads back correctly. An empty `Performer` column still gives every process a nameless agent (`#Person_`).
+- ARCtrl round-trips `isa.assay.xlsx` without loss of anything in its model (81 public workbooks) and can add rows, `Performer` columns and `file#row=N` selectors that it reads back correctly. Content outside the model (formatting, extra sheets, comments) is dropped, which is accepted (open question 6). An empty `Performer` column still gives every process a nameless agent (`#Person_`).
 - The RO-Crate is built by the PLANTdataHUB CI job **ARC RO-Crate** (about 30 seconds). A commit is therefore visible to MIRA only after that job succeeds.
 - A project service account's token is a normal personal access token. `GET /personal_access_tokens/self` returns its scopes, expiry and state; commits show up as `MIRA[bot]`.
 
@@ -163,7 +163,7 @@ The ETL must read what the writer writes (the contract in section 1):
 3. **How does investigation order relate to time or stage** in real ARCs? It decides the routing tie-break in section 4. Until it is known, every tie-break is reported (section 4).
 4. **What does GridScore do with two values for a trait that allows no repeats** when it re-imports a corrected trial from MIRA? Untested.
 5. **Why did the A7 to A9 captures fail?** The same reply shape worked in A4, A6 and A12. A damaged served design (an early mock bug) and leftover client state are both plausible and were not separated. It does not change the contract, but it is not explained.
-6. **Are ARCtrl-edited workbooks safe for hand-edited ones?** All seven checked workbooks were ARCtrl-authored. Styles and column widths were not compared, and a workbook edited in Excel may carry content ARCtrl drops.
+6. ~~**Are ARCtrl-edited workbooks safe for hand-edited ones?**~~ Answered 2026-12-17 (W6 spike, `spikes/arctrl-xlsx-bytes/`): ARCtrl reads and writes workbooks from bytes and keeps everything in its model (81 of 81 public workbooks, including Excel-, LibreOffice- and openpyxl-saved ones). It drops everything else: formatting and column widths (found in 8 of the 81), and in a hand-made test also extra sheets, comments, merged cells, validations and frozen panes. **Decision: that is accepted.** Content outside the ARC model is not part of the ARC, so MIRA writes workbooks through ARCtrl without checking for it or refusing.
 7. **Does the default for freshly created ARCs allow Developers to push to `main`?** The benchmark ARC does not, and the owner says rules were never changed.
 8. **Where does `uploadedBy` belong?** The commit trailer is proposed; the ARC itself has no field for it.
 9. **Workflow 2** (GridScore creates the design: `POST /observationunits` as a real create, writing the study table) is a separate decision.
@@ -177,4 +177,4 @@ The ETL must read what the writer writes (the contract in section 1):
 - **Failure modes:** protected `main` (403, no commit), expired service account token, unknown unit, unknown variable, stale `last_commit_id` (retry once), two concurrent exports.
 - **Authorization:** a read-only token is refused, a write token without ARC access gets the unknown-ARC 404, and the service account's token never appears in a response or a log. A test lists the write handlers from the file system, like the existing access-control test.
 - **CORS:** cookie-only cross-origin requests get no headers, an unlisted origin gets none, and the preflight is answered before authentication.
-- **Spikes still to run as tests:** `last_pipeline`, the LFS upload host, and an assay workbook that was edited by hand.
+- **Spikes still to run as tests:** `last_pipeline` and the LFS upload host.

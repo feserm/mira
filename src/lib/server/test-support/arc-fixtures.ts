@@ -191,7 +191,8 @@ function growthTable(materials: MaterialSpec[]): ArcTable {
 	return table;
 }
 
-export function buildArc(spec: ArcSpec): ARC {
+/** The ISA investigation of a spec, for tests that add assays before serialising it. */
+export function buildInvestigation(spec: ArcSpec): ArcInvestigation {
 	const studies = spec.studies.map((s) =>
 		ArcStudy.create(
 			s.identifier,
@@ -224,7 +225,11 @@ export function buildArc(spec: ArcSpec): ARC {
 		[],
 		toComments(spec.comments)
 	);
-	return ARC.fromArcInvestigation(investigation);
+	return investigation;
+}
+
+export function buildArc(spec: ArcSpec): ARC {
+	return ARC.fromArcInvestigation(buildInvestigation(spec));
 }
 
 /** The RO-Crate JSON-LD of an ARC, parsed as the Extract step stores it in `raw_ro_crate`. */

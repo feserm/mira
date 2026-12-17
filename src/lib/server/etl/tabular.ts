@@ -26,7 +26,7 @@ function decode(bytes: Uint8Array): string {
 }
 
 /** The delimiter that splits the header line into the most cells (quoted text ignored). */
-function detectDelimiter(text: string): string {
+export function detectDelimiter(text: string): string {
 	const firstLine = text.slice(0, text.search(/\r?\n|\r|$/)).replace(/"[^"]*"/g, '');
 	let best: string = DELIMITERS[0];
 	let bestCount = 0;
