@@ -58,6 +58,22 @@ export interface StudyVariableLink {
 	observationVariableSourceId: string;
 }
 
+/** Where things are in one data file, for the write path (src/lib/server/write/plan.ts), so that it
+ *  appends rows in the reader's terms instead of reading the file a second way. */
+export interface DataFileLayout {
+	path: string;
+	/** Why nothing was read from the file (as in the import report); the rest is then empty. */
+	error?: string;
+	header: string[];
+	/** Records the reader found, the header included: an appended row is record `records + 1`. */
+	records: number;
+	/** 1-based column numbers of the context columns the writer fills. */
+	dateCol?: number;
+	sampleCol?: number;
+	/** Every variable column the reader accepted, measured or not yet. */
+	variables: { col: number; variableSourceId: string; scale: ScaleSpec }[];
+}
+
 export interface ObservationsResult {
 	traits: NewTrait[];
 	methods: NewMethod[];
@@ -66,6 +82,7 @@ export interface ObservationsResult {
 	observations: ObservationDraft[];
 	studyObservationVariables: StudyVariableLink[];
 	report: ImportReport;
+	layouts: DataFileLayout[];
 }
 
 /* --- column roles ------------------------------------------------------------------------- */
@@ -132,7 +149,7 @@ function contextRole(column: DatamapColumn): ContextRole | undefined {
 const NCIT_FLOAT = 'NCIT:C48150';
 const NCIT_INTEGER = 'NCIT:C45255';
 
-interface ScaleSpec {
+export interface ScaleSpec {
 	sourceId: string;
 	kind: 'Numerical' | 'Nominal' | 'Text';
 	units?: string;
@@ -174,9 +191,11 @@ function scaleFor(column: DatamapColumn): ScaleSpec {
 const MISSING = /^(|na|n\/a|nan|null)$/i;
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
-type ValueResult = { value: string } | { missing: true } | { invalid: string };
+export type ValueResult = { value: string } | { missing: true } | { invalid: string };
 
-function normalizeValue(raw: string, scale: ScaleSpec): ValueResult {
+/** A cell as the reader keeps it: trimmed, a decimal comma made a point, a category in the scale's
+ *  own spelling. The write path normalizes posted values with it too, so it writes what it reads. */
+export function normalizeValue(raw: string, scale: ScaleSpec): ValueResult {
 	const trimmed = raw.trim();
 	if (MISSING.test(trimmed)) return { missing: true };
 	if (scale.kind === 'Numerical') {
@@ -682,6 +701,28 @@ export function buildObservations(
 			);
 	}
 
+	const layouts: DataFileLayout[] = files.map((file) => {
+		const table = tables.get(file.path);
+		const roles = contextColumns.get(file.path);
+		return {
+			path: file.path,
+			error: reports.get(file.path)!.error,
+			header: table?.[0] ?? [],
+			records: table?.length ?? 0,
+			dateCol: roles?.get('date')?.col,
+			sampleCol: roles?.get('sample')?.col,
+			variables: table
+				? variableColumns
+						.filter((vc) => vc.file === file)
+						.map((vc) => ({
+							col: vc.column.col,
+							variableSourceId: vc.variableSourceId!,
+							scale: vc.scale
+						}))
+				: []
+		};
+	});
+
 	// Only variables that were measured somewhere are served.
 	const used = new Set(observations.map((o) => o.observationVariableSourceId));
 	const usedVariables = variables.filter((v) => used.has(v.sourceId!));
@@ -700,6 +741,7 @@ export function buildObservations(
 			observations: observations.length,
 			dataFiles: [...reports.values()],
 			warnings
-		}
+		},
+		layouts
 	};
 }

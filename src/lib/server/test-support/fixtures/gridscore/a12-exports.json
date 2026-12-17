@@ -1,0 +1,339 @@
+{
+ "note": "GridScore POST /observations bodies, capture A12 (five exports in order), anonymized.",
+ "exports": [
+  [
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-awn-tipping",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-17",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-heading",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-18",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-19",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r6-c3",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:56+0100",
+    "value": "intermediate",
+    "germplasmDbId": "germplasm-G02",
+    "germplasmName": "G02",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   }
+  ],
+  [
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-awn-tipping",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-17",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-heading",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-18",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-19",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r6-c3",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:56+0100",
+    "value": "intermediate",
+    "germplasmDbId": "germplasm-G02",
+    "germplasmName": "G02",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   }
+  ],
+  [
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-awn-tipping",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-17",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-heading",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-18",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-19",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r6-c3",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:56+0100",
+    "value": "intermediate",
+    "germplasmDbId": "germplasm-G02",
+    "germplasmName": "G02",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   }
+  ],
+  [
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-awn-tipping",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-17",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-heading",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-18",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-19",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r4-c3",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:06:36+0100",
+    "value": "2026-12-17",
+    "germplasmDbId": "germplasm-G03",
+    "germplasmName": "G03",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r6-c3",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:56+0100",
+    "value": "intermediate",
+    "germplasmDbId": "germplasm-G02",
+    "germplasmName": "G02",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   }
+  ],
+  [
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-awn-tipping",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-17",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-heading",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-18",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2026-12-19",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r1-c1",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:52+0100",
+    "value": "2",
+    "germplasmDbId": "germplasm-G01",
+    "germplasmName": "G01",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r4-c3",
+    "observationVariableDbId": "var-maturity",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:06:53+0100",
+    "value": "2026-12-18",
+    "germplasmDbId": "germplasm-G03",
+    "germplasmName": "G03",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   },
+   {
+    "observationUnitDbId": "plot-r6-c3",
+    "observationVariableDbId": "var-row-type",
+    "studyDbId": "study-1",
+    "observationTimeStamp": "2026-12-17T13:05:56+0100",
+    "value": "intermediate",
+    "germplasmDbId": "germplasm-G02",
+    "germplasmName": "G02",
+    "additionalInfo": {
+     "traitMType": "single"
+    }
+   }
+  ]
+ ]
+}
