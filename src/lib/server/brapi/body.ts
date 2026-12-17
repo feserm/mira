@@ -1,8 +1,9 @@
 import { brapiError } from '$lib/server/brapi/auth';
 
 /** The largest body a BrAPI write route reads (docs/write-back-plan.md W5): GridScore's units POST for
- *  a 224-plot trial is about 380 KB with its nested observations, so this leaves a wide margin. Note
- *  that adapter-node's own `BODY_SIZE_LIMIT` (512 KB unless the deployment sets it) is applied first. */
+ *  a 224-plot trial is about 380 KB with its nested observations, so this leaves a wide margin.
+ *  adapter-node's own `BODY_SIZE_LIMIT` is applied first; the Dockerfile and the chart set it to 5M
+ *  (its default, 512K, would refuse a trial 1.4 times the size of capture B2). */
 export const MAX_WRITE_BODY_BYTES = 5 * 1024 * 1024;
 
 /**

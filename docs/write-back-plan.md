@@ -168,11 +168,13 @@ fix), `write/credential.ts` (`storeWriteCredential`, `removeWriteCredential`, `c
   characters, not `BETTER_AUTH_SECRET`). The key alone does not switch it on, so a key lost from a Secret stops the app
   with a message instead of turning write-back off unnoticed. Chart: `writeBack.enabled`, `secrets.writeCredentialKey`
   (web pods only; W9 adds the worker).
-- **Validation on save** also requires the token to belong to a bot (`/user` `bot: true`): a person's PAT is refused.
+- **Validation on save** also requires the token to belong to a bot (`/user` `bot: true`): a person's PAT is refused
+  (confirmed 2026-12-17, as ADR 0007 decides).
   The Maintainer check is fresh (no cache), with the user's own login, `members/all/:id` level 40 or more.
 - **Readiness** runs live on every call (page load and, in W8, each write): token valid with `api`, same bot as stored,
   Developer or more, not within a day of its expiry (`EXPIRY_BLOCK_MS`; a warning from 30 days), then `can_push`. The
-  outcome is written to `validated_at` / `last_error`. Up to five GitLab calls; W8 may want a short cache.
+  outcome is written to `validated_at` / `last_error`. Up to five GitLab calls; not cached (decided
+  2026-12-17), so a revoked token or a changed branch rule shows at once. Revisit if W8 needs it.
 - **History:** replacing or removing sets `removed_at` and clears the secret (a check constraint), so who stored which
   bot stays visible. One active row per ARC by a partial unique index; saves are serialized per ARC. A credential needs
   the ARC's staging row (it is imported at least once).
@@ -200,9 +202,9 @@ beyond the bullets:
 - A field GridScore does not send gets BrAPI's empty default (`additionalInfo: {}`,
   `externalReferences: []`), as in the mock replies GridScore accepted. Everything it sent is echoed.
 - Per-unit errors name the index, study and position, and say that MIRA does not create units.
-- adapter-node's `BODY_SIZE_LIMIT` (512 KB by default, not set by the chart) applies before the handler
-  sees the body. The B2 units body is 376 KB. **Open:** raise it for the deployment before W8, or
-  accept 512 KB per request.
+- adapter-node's `BODY_SIZE_LIMIT` (512 KB by default) applies before the handler sees the body, and
+  the B2 units body is 376 KB. Decided 2026-12-17: the Dockerfile and the chart
+  (`config.bodySizeLimit`) set it to `5M`, for every route.
 - Fixtures: `fixtures/gridscore/a12-units.json` (five exports) and `b2-units.json` (the same 24 plots
   as `b2-export.json`), from `make-fixtures.py` with the same name mapping as the observation bodies.
   `arc-access.test.ts` now also lists the `POST` handlers from the file system.

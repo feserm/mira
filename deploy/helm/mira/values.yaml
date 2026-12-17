@@ -94,6 +94,11 @@ config:
   # terminationGracePeriodSeconds is derived from it.
   shutdownTimeout: 30
 
+  # adapter-node's limit on a request body (BODY_SIZE_LIMIT), applied before any handler. 5M matches the
+  # BrAPI write routes' own limit (src/lib/server/brapi/body.ts): GridScore posts ~380 KB for a 224-plot
+  # trial. It applies to every route; the write routes and the CSP report endpoint check their own size.
+  bodySizeLimit: 5M
+
   proxy:
     protocolHeader: x-forwarded-proto
     hostHeader: x-forwarded-host
