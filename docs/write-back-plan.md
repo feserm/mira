@@ -482,6 +482,38 @@ token and dispatch), the job kind `await_ci` and the columns `etl_job.commit_sha
   authors (the units-POST contract, idempotency, the token scope, CORS); a release note.
 - Remove `spikes/` or move the mock to `scripts/` once the acceptance run is done.
 
+Done so far (2026-12-18), everything but the run:
+
+- **Docs:** [write-back-guide.md](write-back-guide.md) for ARC owners (what a write changes in the ARC, how to prepare
+  it, the service account and its two setups, storing the token, every "not ready" message with its fix as the code
+  has it, the re-import and its failures, the write report, blocked LFS files); [write-back-api.md](write-back-api.md)
+  for client authors (both POST contracts, idempotency, every status code, `metadata.status`, eventual consistency,
+  the `write` scope, CORS); the "Unreleased" release note (write-back, what operators set, migrations `0011` and
+  `0013` to `0016`, Extract reading data files at the crate's commit, and the reader changes since 0.2.0). The run's
+  checklist is [write-back-acceptance.md](write-back-acceptance.md).
+- **Fixtures:** the four files in `fixtures/gridscore/` hold no names or e-mails (germplasm `G01`..., people "Ada
+  Field", "Ben Plot"), regenerate byte for byte from the raw captures with `make-fixtures.py` (so the values are the
+  captured ones), and are used by `plan.test.ts`, `observations/post.test.ts` and `observationunits/post.test.ts`.
+  Two collectors' names from the captures were in W1's tests (`load.test.ts`, `observations.test.ts`); they are
+  replaced by the same placeholders. They stay in the history of `main` (commit `b101139`).
+- **`spikes/`** is git-ignored and stays where it is. The mock was not moved: `make-fixtures.py` needs the raw
+  captures, `make-arc.mjs` (which builds the test ARC for the run) needs GridScore's barley export in `data/`, and the
+  move is planned for after the run anyway. `mock-brapi.mjs` alone would work without the captures and names no one.
+- Found while writing the docs, not changed: a number outside a range is written but not reported (the datamap has no
+  ranges; ADR section 5 says "stored and reported"), and a different value for a known key is a row-level `conflict`
+  in a 200, not a 409 (ADR section 2).
+
+**Run results** (to be filled in after the run on production, [write-back-acceptance.md](write-back-acceptance.md)
+section 5):
+
+- Commits, and the time from commit to served data: _open_.
+- Which service-account setup worked, and the default branch's push rule before any change (ADR open question 7):
+  _open_.
+- What GridScore does with two values for a trait without repeats on re-import (ADR open question 4): _open_.
+- The routing tie-break (decision 3): whether "last assay in investigation order" matched what the ARC meant, and
+  the order to keep: _open_.
+- Anything that differed from "Expected": _open_.
+
 ## Decisions (agreed 2026-12-17)
 
 1. **Write credentials are encrypted with a dedicated key**, `WRITE_CREDENTIAL_KEY`, not

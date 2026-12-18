@@ -727,8 +727,8 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 				['2026-12-17', '9']
 			],
 			samples: [
-				{ name: 'P-1', rows: '2', collector: 'Sebastian R.' },
-				{ name: 'P-1', rows: '3', collector: 'Paul S.' },
+				{ name: 'P-1', rows: '2', collector: 'Ada Field' },
+				{ name: 'P-1', rows: '3', collector: 'Ben Plot' },
 				{ name: 'P-2', rows: '4' }
 			]
 		};
@@ -744,8 +744,8 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			const first = await stored();
 			expect(first).toEqual(
 				expect.arrayContaining([
-					{ value: '10', collector: 'Sebastian R.', at: '2026-12-17T10:36:12.000Z' },
-					{ value: '12', collector: 'Paul S.', at: '2026-12-17T12:01:10.000Z' },
+					{ value: '10', collector: 'Ada Field', at: '2026-12-17T10:36:12.000Z' },
+					{ value: '12', collector: 'Ben Plot', at: '2026-12-17T12:01:10.000Z' },
 					{ value: '9', collector: null, at: '2026-12-17T00:00:00.000Z' }
 				])
 			);

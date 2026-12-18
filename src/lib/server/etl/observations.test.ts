@@ -548,28 +548,28 @@ describe('transformRoCrate: observations from the datamap', () => {
 						['P-4', '4']
 					],
 					samples: [
-						{ name: 'P-1', rows: '2', collector: 'Sebastian R.' },
+						{ name: 'P-1', rows: '2', collector: 'Ada Field' },
 						// The nameless agent ARCtrl adds to every row once the assay has a Performer column.
 						{ name: 'P-2', rows: '3', collector: '' },
 						// An older row with a whole-file link and no agent at all.
 						{ name: 'P-3' },
-						{ name: 'P-4', rows: '5', collector: 'Paul S.' }
+						{ name: 'P-4', rows: '5', collector: 'Ben Plot' }
 					]
 				}
 			]
 		);
 		expect(readDataFiles(crate)[0].samples).toEqual([
-			{ sampleName: 'P-1', rows: { from: 2, to: 2 }, collector: 'Sebastian R.' },
+			{ sampleName: 'P-1', rows: { from: 2, to: 2 }, collector: 'Ada Field' },
 			{ sampleName: 'P-2', rows: { from: 3, to: 3 }, collector: undefined },
 			{ sampleName: 'P-3', rows: undefined, collector: undefined },
-			{ sampleName: 'P-4', rows: { from: 5, to: 5 }, collector: 'Paul S.' }
+			{ sampleName: 'P-4', rows: { from: 5, to: 5 }, collector: 'Ben Plot' }
 		]);
 		const r = await transformRoCrate(crate, 7, dataFiles);
 		expect(r.observations.map((o) => [o.observationUnitSourceId, o.collector])).toEqual([
-			['P-1', 'Sebastian R.'],
+			['P-1', 'Ada Field'],
 			['P-2', null],
 			['P-3', null],
-			['P-4', 'Paul S.']
+			['P-4', 'Ben Plot']
 		]);
 	});
 
@@ -583,13 +583,13 @@ describe('transformRoCrate: observations from the datamap', () => {
 						['P-1', '1'],
 						['P-2', '2']
 					],
-					samples: [{ name: 'P-1', collector: 'Sebastian R.' }, { name: 'P-2' }]
+					samples: [{ name: 'P-1', collector: 'Ada Field' }, { name: 'P-2' }]
 				}
 			]
 		);
 		const r = await transformRoCrate(crate, 7, dataFiles);
 		expect(r.observations.map((o) => [o.observationUnitSourceId, o.collector])).toEqual([
-			['P-1', 'Sebastian R.'],
+			['P-1', 'Ada Field'],
 			['P-2', null]
 		]);
 	});
@@ -608,9 +608,9 @@ describe('transformRoCrate: observations from the datamap', () => {
 						['2026-12-17T13:00:00+0100', '30']
 					],
 					samples: [
-						{ name: 'P-1', rows: '2', collector: 'Sebastian R.' },
-						{ name: 'P-2', rows: '3', collector: 'Sebastian R.' },
-						{ name: 'P-3', rows: '4', collector: 'Paul S.' }
+						{ name: 'P-1', rows: '2', collector: 'Ada Field' },
+						{ name: 'P-2', rows: '3', collector: 'Ada Field' },
+						{ name: 'P-3', rows: '4', collector: 'Ben Plot' }
 					]
 				}
 			]
@@ -627,9 +627,9 @@ describe('transformRoCrate: observations from the datamap', () => {
 		);
 		const r = await transformRoCrate(crate, 7, [{ ...dataFiles[0], content: crlf }]);
 		expect(r.observations.map((o) => [o.observationUnitSourceId, o.value, o.collector])).toEqual([
-			['P-1', '10', 'Sebastian R.'],
-			['P-2', '20', 'Sebastian R.'],
-			['P-3', '30', 'Paul S.']
+			['P-1', '10', 'Ada Field'],
+			['P-2', '20', 'Ada Field'],
+			['P-3', '30', 'Ben Plot']
 		]);
 		expect(r.report.dataFiles[0].matchedBy.rowSelector).toBe(3);
 	});
