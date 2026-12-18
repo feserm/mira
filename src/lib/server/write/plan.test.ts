@@ -203,7 +203,7 @@ describe('planBatch: GridScore exports read back unchanged (the central test)', 
 
 		// The correction (export 5) adds a value with a new timestamp; both stay.
 		const maturity = served(await importArc(world, files)).filter(
-			(o) => o.unit === 'plot-r4-c3' && o.variable === 'Maturity'
+			(o) => o.unit === 'G03-r4-c3' && o.variable === 'Maturity'
 		);
 		expect(maturity.map((o) => o.value).sort()).toEqual(['2026-12-17', '2026-12-18']);
 
@@ -211,7 +211,7 @@ describe('planBatch: GridScore exports read back unchanged (the central test)', 
 		const text = dataText(files, SCORES);
 		expect(text.split('\n').filter(Boolean)).toHaveLength(1 + 1 + 2 + 1 + 1);
 		expect(text).toContain(
-			'2026-12-17T13:05:52+0100\tplot-r1-c1\t2026-12-17\t2026-12-18\t2026-12-19\t2\t\n'
+			'2026-12-17T13:05:52+0100\tG01-r1-c1\t2026-12-17\t2026-12-18\t2026-12-19\t2\t\n'
 		);
 	});
 
