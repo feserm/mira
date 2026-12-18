@@ -1,6 +1,10 @@
 # Release notes
 
-## Unreleased
+## 0.5.0 (2026-12-18)
+
+### Upgrading
+
+No migration, no new setting, nothing needs to stop. The first GridScore export to an ARC after upgrading may empty cells: for traits that allow no repeats, it replaces older values of the same plot and trait, including corrections already stored twice.
 
 ### Changed
 
