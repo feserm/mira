@@ -64,6 +64,13 @@ spec:
               valueFrom:
                 {{- include "mira.secretKeyRef" (dict "ref" .Values.secrets.oidcClientSecret "path" "secrets.oidcClientSecret") | nindent 16 }}
             {{- end }}
+            {{- if .Values.writeBack.enabled }}
+            # The worker re-imports an ARC after a write-back commit with the ARC's write credential
+            # (docs/write-back-plan.md W9), and WRITE_BACK_ENABLED (ConfigMap) requires the key.
+            - name: WRITE_CREDENTIAL_KEY
+              valueFrom:
+                {{- include "mira.secretKeyRef" (dict "ref" .Values.secrets.writeCredentialKey "path" "secrets.writeCredentialKey") | nindent 16 }}
+            {{- end }}
             - name: ETL_CONCURRENCY
               value: {{ .Values.worker.concurrency | quote }}
             - name: ETL_LEASE_SECONDS

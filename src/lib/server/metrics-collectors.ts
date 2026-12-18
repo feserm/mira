@@ -32,6 +32,10 @@ function bounded<T>(work: Promise<T>): Promise<T> {
 
 const STATES = ['queued', 'running', 'succeeded', 'failed'] as const;
 
+/** Only imports: a wait for the CI after a write (`await_ci`, W9) is queued between its checks and lasts
+ *  minutes, which would read as a stuck queue. */
+const IMPORTS = sql.raw(`where kind::text <> 'await_ci'`);
+
 registry.collect('database', async () => {
 	dbPoolMax.set(config.db.poolMax);
 
@@ -49,17 +53,17 @@ registry.collect('etl-queue', async () => {
 	const [counts, durations, oldest] = await bounded(
 		Promise.all([
 			db.execute<{ state: string; n: number }>(
-				sql`select state::text as state, count(*)::int as n from etl_job group by state`
+				sql`select state::text as state, count(*)::int as n from etl_job ${IMPORTS} group by state`
 			),
 			db.execute<{ state: string; seconds: number }>(
 				sql`select state::text as state,
 					coalesce(sum(extract(epoch from finished_at - started_at)), 0)::float8 as seconds
-					from etl_job where state in ('succeeded', 'failed') and started_at is not null and finished_at is not null
+					from etl_job ${IMPORTS} and state in ('succeeded', 'failed') and started_at is not null and finished_at is not null
 					group by state`
 			),
 			db.execute<{ age: number }>(
 				sql`select coalesce(extract(epoch from now() - min(run_after)), 0)::float8 as age
-					from etl_job where state = 'queued' and run_after <= now()`
+					from etl_job ${IMPORTS} and state = 'queued' and run_after <= now()`
 			)
 		])
 	);

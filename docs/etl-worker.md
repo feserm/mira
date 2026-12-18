@@ -16,7 +16,7 @@ Chosen: table `etl_job`, created by a normal drizzle migration, claimed with
 `FOR UPDATE SKIP LOCKED`. The app and the worker need only DML.
 
 - One row per requested import: `arc_id`, `kind` (`full` = reset, Extract, Transform, Load;
-  `transform` = Transform, Load; `load` = Load), `requested_by`, `state`
+  `transform` = Transform, Load; `load` = Load; and `await_ci`, which is no import, section 5), `requested_by`, `state`
   (`queued|running|succeeded|failed`), `current_step`, `attempts`/`max_attempts`, `run_after`,
   `locked_by`, `lease_expires_at`, `error`, timestamps.
 - Claim = one statement: pick the oldest job that is `queued` and due, **or** `running` with an
@@ -93,6 +93,30 @@ expires before a queued or retried job runs.
 - No liveness probe in the chart: the worker has no HTTP port. Instead it exits non-zero after 10
   consecutive failed polls (database unreachable), so the kubelet restarts it.
 
+## 5. After a write-back commit: `await_ci` (W9)
+
+A commit by `POST /observations` is served only after the ARC's CI has rebuilt the RO-Crate and MIRA has imported it. The
+web app queues an `etl_job` of kind **`await_ci`** per commit (`commit_sha`); the worker runs it (`etl/ci-wait.ts`,
+dispatched by `etl/worker-execute.ts`). Details and the reasons are in [write-back-plan.md](write-back-plan.md) W9.
+
+- **One check per claim.** The job asks PLANTdataHUB once and either ends or goes back to the queue with a later `run_after`
+  (`queue.snooze`; the runner's `again` outcome). The attempt is not counted, so `attempts` still counts failures only. A wait
+  holds no slot between checks, and a restart or a lost lease means the next claim checks again: it keeps `pipeline_id` and
+  `crate_built_at` from the checks before.
+- **Not an import.** The unique index `etl_job_one_active_per_arc` covers `full`, `transform` and `load` only, so an ARC can
+  have several waits beside its one active import, and a wait never blocks the Import button. `enqueue`, `getLatestJob` (the
+  ARC page's job status) and the `mira_etl_*` metrics see imports only.
+- **What it does:** wait (backoff 5 to 30 s, at most 10 minutes from the commit) until the pipeline's `ARC RO-Crate` job has
+  succeeded; then, unless `ro_crate_staging.crate_commit` (the commit the last Extract read) already contains the write, queue a
+  `full` import with the same `commit_sha`. If the ARC's import is already running it waits for it to end and decides again. A
+  failed or timed-out CI fails the wait, with the reason on the ARC page and in the write report.
+- **Token.** A wait, and an import queued for a commit, use the ARC's write credential (its project service account), and fall
+  back to the login of the user who wrote. So with `WRITE_BACK_ENABLED=true` the worker needs `WRITE_CREDENTIAL_KEY` too (the
+  chart sets it for both when `writeBack.enabled`; without the key the worker refuses to start, like the web app). An import
+  started on the ARC page still runs as its user (section 2).
+- **Extract records the crate's commit** (`crate_commit`): the sha256 of the download names the package file, and the file
+  names its pipeline and commit. The data files are read at that commit, so they match the crate.
+
 ## Timeouts
 
 Every outbound `fetch` goes through `fetchWithTimeout`: a headers timeout (`HTTP_HEADERS_TIMEOUT`,
@@ -117,7 +141,7 @@ Timeouts: `fetch-timeout.ts`.
 (`locked_by`, `lease_expires_at`, `current_step`), `succeeded`, `failed` (`error` is shown on the ARC
 page). The ARC page polls `GET /arcs/<id>/job` every 2 s only while the latest job is queued or running.
 
-**Settings.** `ETL_CONCURRENCY` (1), `ETL_LEASE_SECONDS` (60, min 10), `ETL_POLL_SECONDS` (5),
+**Settings.** With write-back on, `WRITE_BACK_ENABLED` and `WRITE_CREDENTIAL_KEY` (section 5). `ETL_CONCURRENCY` (1), `ETL_LEASE_SECONDS` (60, min 10), `ETL_POLL_SECONDS` (5),
 `ETL_MAX_ATTEMPTS` (3), `ETL_RETRY_DELAY_SECONDS` (30), `ETL_SHUTDOWN_TIMEOUT` (60),
 `HTTP_HEADERS_TIMEOUT` (30), `HTTP_TIMEOUT` (300). Validated at start-up like the rest
 (`env-schema.ts`).

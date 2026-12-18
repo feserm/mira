@@ -91,7 +91,7 @@ One assay per collector is **not supported in v1**. There is no picker in the us
 ### 7. After the commit
 
 - **Not a full ETL re-run on every sync.** Extract downloads every data file of the ARC.
-- MIRA writes, then **waits for the ARC's CI**: it takes the pipeline the commit started (the `last_pipeline` field of the commit response, or `GET /pipelines?sha=`) and polls that pipeline's jobs, with backoff, for about a minute. When **ARC RO-Crate** succeeds, an Extract is queued for the ARC. The poll runs in the worker, not in the request. The request is answered when the commit is made, not when the data has been imported: the response is a 200 with the observations, and a GET reflects them after the next import (**eventual consistency**, documented in the response and on the ARC page).
+- MIRA writes, then **waits for the ARC's CI**: it takes the pipeline the commit started (the `last_pipeline` field of the commit response, or `GET /pipelines?sha=`) and polls that pipeline's jobs, with backoff, for about a minute. _(As built in W9: the commit is looked up with `GET /repository/commits/:sha`, and the wait allows 10 minutes; see the plan.)_ When **ARC RO-Crate** succeeds, an Extract is queued for the ARC. The poll runs in the worker, not in the request. The request is answered when the commit is made, not when the data has been imported: the response is a 200 with the observations, and a GET reflects them after the next import (**eventual consistency**, documented in the response and on the ARC page).
 - Only the default branch counts. Re-runs of the job are harmless because Extract is idempotent.
 - Webhooks are **not** part of v1. They would be a Maintainer-only setup and would only help for pushes MIRA did not make (ARCitect and others), which is a separate story.
 - **Concurrency:** a Postgres advisory lock per ARC serializes writes. Inside it MIRA re-reads the data file and the assay table, repeats the idempotency check, and commits with `last_commit_id`, so two simultaneous exports cannot both append the same rows. A stale commit is retried once from a fresh read, then fails.
@@ -160,7 +160,7 @@ The ETL must read what the writer writes (the contract in section 1):
 
 ## Open questions
 
-1. **Does `last_pipeline` come back on a normal commit response?** Untested because the spikes never committed to a default branch. If not, the pipeline is found through `GET /pipelines?sha=`.
+1. ~~**Does `last_pipeline` come back on a normal commit response?**~~ Answered 2026-12-18 (W9): **nothing depends on it.** The wait for the CI runs in the worker, after the request, and asks `GET /repository/commits/:sha`, whose `last_pipeline` was measured (W7 spike, and again on project 4800), then `GET /pipelines?sha=`; while neither shows a pipeline it waits and asks again. What the `POST` answer itself carries stays unchecked and unused.
 2. ~~**Which host does the LFS upload go to**, and is it in the web pod's egress?~~ Answered 2026-12-17 (W7 spike): PLANTdataHUB itself (`<project>.git/gitlab-lfs/objects/<oid>/<size>`), already in the egress. The **read** of an LFS file is the one that leaves PLANTdataHUB: `lfs=true` redirects to `s3.bwsfs.uni-freiburg.de`, for Extract (worker) and for the writer (web); `docs/network-policy.md` section 6.
 3. **How does investigation order relate to time or stage** in real ARCs? It decides the routing tie-break in section 4. Until it is known, every tie-break is reported (section 4).
 4. **What does GridScore do with two values for a trait that allows no repeats** when it re-imports a corrected trial from MIRA? Untested.
@@ -179,4 +179,4 @@ The ETL must read what the writer writes (the contract in section 1):
 - **Failure modes:** protected `main` (403, no commit), expired service account token, unknown unit, unknown variable, stale `last_commit_id` (retry once), two concurrent exports.
 - **Authorization:** a read-only token is refused, a write token without ARC access gets the unknown-ARC 404, and the service account's token never appears in a response or a log. A test lists the write handlers from the file system, like the existing access-control test.
 - **CORS:** cookie-only cross-origin requests get no headers, an unlisted origin gets none, and the preflight is answered before authentication.
-- **Spikes still to run as tests:** `last_pipeline` (the W7 spike saw it on `GET /commits/:sha`, not checked on the `POST` answer). The LFS upload host was measured in the W7 spike.
+- **Spikes still to run as tests:** none. `last_pipeline` on the `POST` answer is no longer needed (open question 1); the LFS upload host was measured in the W7 spike.

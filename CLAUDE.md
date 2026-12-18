@@ -99,7 +99,9 @@ its own `pending|success|failed` status/timestamp/error columns:
    invents nothing, so `germplasmPUI` and `commonCropName` can be null.
 
 Each step can be re-run independently (`resetDownstream` clears transform/load status so a step can be
-retried without re-extracting), and the pipeline is invoked per-ARC from `src/routes/arcs/[id]/`.
+retried without re-extracting), and the pipeline is invoked per-ARC from `src/routes/arcs/[id]/`. After a
+write-back commit (`POST /observations`), an `etl_job` of kind `await_ci` waits for the ARC's CI to rebuild the
+RO-Crate and then queues the import itself (`etl/ci-wait.ts`, docs/etl-worker.md section 5).
 
 ### BrAPI HTTP surface
 

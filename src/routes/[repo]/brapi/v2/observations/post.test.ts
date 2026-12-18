@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { createApiToken } from '$lib/server/api-token';
 import { resetArcAccessCache } from '$lib/server/arc-access';
 import { brapiId } from '$lib/server/brapi/ids';
-import { roCrateStaging } from '$lib/server/db/schema';
+import { etlJob, roCrateStaging } from '$lib/server/db/schema';
 import { loadEntities } from '$lib/server/etl/load';
 import { observationSourceId, parseObservationDate } from '$lib/server/etl/observations';
 import type { TransformResult } from '$lib/server/etl/transform';
@@ -216,6 +216,7 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 	});
 	beforeEach(async () => {
 		resetArcAccessCache();
+		await t.db.delete(etlJob);
 		await t.db
 			.update(roCrateStaging)
 			.set({ writeBlockedFiles: [], writeReport: [] })
@@ -316,8 +317,16 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 		expect(commitsBy()).toBe(1);
 		expect(statusOf(res, 'ERROR')).toEqual([]);
 		expect(statusOf(res, 'INFO')[0].message).toMatch(
-			/^5 observations written, 0 already in the ARC, 0 rejected\. Written to the ARC in commit [0-9a-f]{8}\. .*appear in GET \/observations after MIRA next imports the ARC/
+			/^5 observations written, 0 already in the ARC, 0 rejected\. Written to the ARC in commit [0-9a-f]{8}\. .*appear in GET \/observations after MIRA has imported the ARC again, which it does by itself/
 		);
+		// the worker waits for the ARC's CI after the commit, then re-imports (W9)
+		const waits = () =>
+			t.db
+				.select({ commit: etlJob.commitSha, requestedBy: etlJob.requestedBy })
+				.from(etlJob)
+				.where(eq(etlJob.kind, 'await_ci'))
+				.orderBy(etlJob.createdAt);
+		expect(await waits()).toEqual([{ commit: repo.head(), requestedBy: 'alice' }]);
 		// the posted objects, in order, with MIRA's identity swapped in
 		expect(res.body.result.data).toEqual(
 			first.map((o) => ({
@@ -344,6 +353,7 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 		expect(statusOf(res, 'INFO')[0].message).toMatch(
 			/0 observations written, 5 already.*no commit/
 		);
+		expect(await waits()).toHaveLength(1); // no commit, nothing to wait for
 		expectStableIds(res);
 
 		// 3. a new observation (export 4 of the capture): one commit with only it

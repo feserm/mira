@@ -9,7 +9,11 @@ import {
 	repositoryFileUrl,
 	roCrateDownloadUrl
 } from '$lib/server/plantdatahub';
+import { logger } from '$lib/server/log';
+import { Secret } from '$lib/server/write/secret';
+import { crateCommitOf } from './ci';
 import { readDataFiles } from './datamap';
+import { errorMessage } from './errors';
 
 /** Largest data file Extract downloads; anything bigger is recorded as skipped. */
 export const MAX_DATA_FILE_BYTES = 50 * 1024 * 1024;
@@ -100,6 +104,28 @@ async function downloadDataFile(
 	};
 }
 
+/** The commit the downloaded RO-Crate was built from (`ci.ts`), recorded so a re-import after a write
+ *  knows whether it already has the write (docs/write-back-plan.md W9). Not knowing it fails nothing:
+ *  that re-import then extracts once more. */
+async function readCrateCommit(
+	token: string,
+	arcId: number,
+	body: Buffer
+): Promise<string | undefined> {
+	const sha256 = createHash('sha256').update(body).digest('hex');
+	try {
+		const commit = await crateCommitOf(arcId, sha256, new Secret(token));
+		if (!commit)
+			logger.warn('etl: no package file of the RO-Crate matches the download', { arc_id: arcId });
+		return commit;
+	} catch (e) {
+		logger.warn(`etl: could not tell which commit the RO-Crate is from: ${errorMessage(e)}`, {
+			arc_id: arcId
+		});
+		return undefined;
+	}
+}
+
 export async function extractRoCrate(token: string, userId: string, arcId: number): Promise<void> {
 	const [project, res] = await Promise.all([
 		getArc(token, String(arcId)),
@@ -115,12 +141,15 @@ export async function extractRoCrate(token: string, userId: string, arcId: numbe
 		);
 	}
 
-	const raw = await res.json();
+	const body = Buffer.from(await res.arrayBuffer());
+	const raw: unknown = JSON.parse(body.toString('utf8'));
 	const now = new Date();
+	const crateCommit = await readCrateCommit(token, arcId, body);
 
-	// The files the datamaps describe, from the default branch (the RO-Crate package does not say
-	// which commit it was built from; Transform compares checksums and reports a mismatch).
-	const ref = project.default_branch;
+	// The files the datamaps describe, at the commit the RO-Crate was built from, so the files and the
+	// crate agree. When that commit is not known, from the default branch (Transform compares checksums
+	// and reports a mismatch).
+	const ref = crateCommit ?? project.default_branch;
 	const dataFiles: DownloadedFile[] = [];
 	for (const { path } of readDataFiles(raw)) {
 		dataFiles.push(
@@ -137,6 +166,7 @@ export async function extractRoCrate(token: string, userId: string, arcId: numbe
 				arcId,
 				path: project.path,
 				rawRoCrate: raw,
+				crateCommit: crateCommit ?? null,
 				extractStatus: 'success',
 				extractedAt: now,
 				extractedBy: userId
@@ -146,6 +176,7 @@ export async function extractRoCrate(token: string, userId: string, arcId: numbe
 				set: {
 					path: project.path,
 					rawRoCrate: raw,
+					crateCommit: crateCommit ?? null,
 					extractStatus: 'success',
 					extractError: null,
 					extractedAt: now,

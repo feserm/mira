@@ -7,6 +7,7 @@
 	import ImportReport from '$lib/components/etl/ImportReport.svelte';
 	import WriteCredential from '$lib/components/write/WriteCredential.svelte';
 	import type { JobView } from '$lib/types/etl';
+	import type { ReimportView } from '$lib/types/write-back';
 	import IconX from '@tabler/icons-svelte-runes/icons/x';
 	import type { PageProps } from './$types';
 
@@ -16,22 +17,29 @@
 	let alertKey = $derived(form ? `${form.success ?? false}:${form.message ?? ''}` : undefined);
 	let showAlert = $derived(!!alertKey && alertKey !== dismissedAlertKey);
 
-	// The import runs in a background worker. Polling happens only while a job is queued or running;
-	// when it ends, reload the page data once so the step statuses are current.
+	// The import runs in a background worker. Polling happens only while a job is queued or running, or
+	// a re-import after a write waits for the ARC's CI; when that ends, reload the page data once so the
+	// step statuses (and a newly queued import) are current.
 	const POLL_MS = 2000;
 	const isActive = (j: JobView | null) => j?.state === 'queued' || j?.state === 'running';
+	const isWaiting = (r: ReimportView | null) => r?.state === 'waiting' || r?.state === 'importing';
 	let job = $derived(data.job);
+	let reimport = $derived(data.writeBack.reimport);
 	let active = $derived(isActive(job));
+	// a wait for the CI does not block the import buttons, it only keeps the page polling
+	let polling = $derived(active || isWaiting(reimport));
+	let writeBack = $derived({ ...data.writeBack, reimport });
 
 	$effect(() => {
-		if (!active) return;
+		if (!polling) return;
 		const timer = setInterval(async () => {
 			try {
 				const res = await fetch(resolve('/arcs/[id]/job', { id: String(data.arc.id) }));
 				if (!res.ok) return;
-				const body: { job: JobView | null } = await res.json();
+				const body: { job: JobView | null; reimport: ReimportView | null } = await res.json();
 				job = body.job;
-				if (!isActive(body.job)) await invalidateAll();
+				reimport = body.reimport;
+				if (!isActive(body.job) && !isWaiting(body.reimport)) await invalidateAll();
 			} catch {
 				// A failed poll (e.g. a pod restart) is retried on the next tick.
 			}
@@ -158,7 +166,7 @@
 
 			<div class="divider"></div>
 
-			<WriteCredential panel={data.writeBack} />
+			<WriteCredential panel={writeBack} />
 
 			<div class="divider"></div>
 

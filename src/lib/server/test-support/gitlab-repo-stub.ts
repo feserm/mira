@@ -12,6 +12,13 @@
  *    an `upload` action back on the GitLab host whose headers include `Transfer-Encoding: chunked`, no
  *    `verify` unless asked for, no actions for an object already stored.
  *
+ *  And the ARC's CI (W9), as measured on 2026-12-18 (`etl/ci.ts`): `GET .../repository/commits/:sha` with
+ *  `last_pipeline`, `GET .../pipelines?sha=`, `GET .../pipelines/:id` and `.../pipelines/:id/jobs` (the
+ *  newest run of each job), `GET .../repository/merge_base?refs[]=&refs[]=`, and the RO-Crate package
+ *  `isa_arc_json` `0.0.1`: one file per successful `ARC RO-Crate` run, listed with its sha256 and its
+ *  pipeline, and the download by name serves the newest. Nothing runs by itself: a test starts a
+ *  pipeline (`runPipeline`) and moves its crate job (`setCrateJob`).
+ *
  *  It is a model of those answers, not evidence that GitLab gives them. Everything is in memory. */
 import { createHash } from 'node:crypto';
 
@@ -52,7 +59,26 @@ export interface RepoStub {
 	lfsRequests(): { kind: 'batch' | 'upload' | 'verify'; headers: Record<string, string> }[];
 	/** How many commit requests arrived (also the refused ones). */
 	commitRequests(): number;
+
+	// --- the CI (W9) ---
+	/** Starts a pipeline for `sha` (default: the head) with the jobs `quality_report_generator` and
+	 *  `ARC RO-Crate`, the latter in `crate` (default `running`; `success` publishes `crateBody`). */
+	runPipeline(sha?: string, opts?: { crate?: string; crateBody?: string }): number;
+	/** Moves the pipeline's `ARC RO-Crate` job. `retry`: a new run of the job, as GitLab's retry button.
+	 *  `success` publishes `crateBody` (default: a small crate naming the commit) as a package file. */
+	setCrateJob(
+		pipelineId: number,
+		status: string,
+		opts?: { crateBody?: string; retry?: boolean }
+	): void;
+	/** Leaves the `ARC RO-Crate` job out of the next `runPipeline` (a CI without it). */
+	withoutCrateJob(on: boolean): void;
+	/** How many times the RO-Crate was downloaded. */
+	crateDownloads(): number;
 }
+
+export const CRATE_JOB_NAME = 'ARC RO-Crate';
+const CRATE_PACKAGE_ID = 3768;
 
 export interface RepoContext {
 	base: string;
@@ -110,6 +136,50 @@ export function createRepo(
 	let verify = false;
 	let commitCalls = 0;
 	const webUrl = webUrlOf(ctx.base, projectId);
+	type CiJob = { id: number; name: string; status: string };
+	const pipelines = new Map<number, { id: number; sha: string; jobs: CiJob[] }>();
+	const crateFiles: {
+		id: number;
+		sha256: string;
+		body: string;
+		pipelineId: number;
+		sha: string;
+	}[] = [];
+	let nextPipeline = 43_000 + projectId * 100;
+	let nextJob = 106_000 + projectId * 100;
+	let nextFile = 115_000 + projectId * 100;
+	let noCrateJob = false;
+	let downloads = 0;
+	const pipelineStatus = (p: { jobs: CiJob[] }) => {
+		const newest = [...new Map(p.jobs.map((j) => [j.name, j])).values()];
+		if (newest.some((j) => !['success', 'failed', 'canceled', 'skipped'].includes(j.status)))
+			return 'running';
+		return newest.every((j) => j.status === 'success') ? 'success' : 'failed';
+	};
+	const pipelineJson = (p: { id: number; sha: string; jobs: CiJob[] }) => ({
+		id: p.id,
+		sha: p.sha,
+		ref: ctx.branchOf(projectId).name,
+		status: pipelineStatus(p),
+		source: 'push',
+		web_url: `${webUrl}/-/pipelines/${p.id}`
+	});
+	const ancestors = (sha: string) => {
+		const seen: string[] = [];
+		for (let c = commits.find((x) => x.id === sha); c; c = commits.find((x) => x.id === c!.parent))
+			seen.push(c.id);
+		return seen;
+	};
+	const publish = (pipelineId: number, body: string) => {
+		const p = pipelines.get(pipelineId)!;
+		crateFiles.push({
+			id: nextFile++,
+			sha256: sha256(bytes(body)),
+			body,
+			pipelineId,
+			sha: p.sha
+		});
+	};
 
 	const head = () => commits[commits.length - 1].id;
 	const commit = (
@@ -191,7 +261,28 @@ export function createRepo(
 		offerVerify: (on) => void (verify = on),
 		storageRequests: () => [...storage],
 		lfsRequests: () => [...lfsRequests],
-		commitRequests: () => commitCalls
+		commitRequests: () => commitCalls,
+		runPipeline: (sha, o) => {
+			const id = nextPipeline++;
+			const p = { id, sha: sha ?? head(), jobs: [] as CiJob[] };
+			pipelines.set(id, p);
+			p.jobs.push({ id: nextJob++, name: 'quality_report_generator', status: 'success' });
+			if (!noCrateJob) {
+				p.jobs.push({ id: nextJob++, name: CRATE_JOB_NAME, status: o?.crate ?? 'running' });
+				if (o?.crate === 'success') publish(id, o.crateBody ?? `{"commit":"${p.sha}"}`);
+			}
+			return id;
+		},
+		setCrateJob: (pipelineId, status, o) => {
+			const p = pipelines.get(pipelineId);
+			if (!p) throw new Error(`no pipeline ${pipelineId}`);
+			const runs = p.jobs.filter((j) => j.name === CRATE_JOB_NAME);
+			if (o?.retry || !runs.length) p.jobs.push({ id: nextJob++, name: CRATE_JOB_NAME, status });
+			else runs[runs.length - 1].status = status;
+			if (status === 'success') publish(pipelineId, o?.crateBody ?? `{"commit":"${p.sha}"}`);
+		},
+		withoutCrateJob: (on) => void (noCrateJob = on),
+		crateDownloads: () => downloads
 	};
 
 	async function handle(
@@ -240,6 +331,93 @@ export function createRepo(
 					'x-gitlab-file-path': path
 				}
 			});
+		}
+
+		// --- the CI and the RO-Crate package (W9) ---
+		const projectApi = `/api/v4/projects/${projectId}`;
+		if (method === 'GET' && url.pathname.startsWith(`${projectApi}/`)) {
+			const sub = url.pathname.slice(projectApi.length);
+			const ci =
+				/^\/repository\/commits\/[0-9a-f]+$|^\/repository\/merge_base$|^\/pipelines(\/\d+(\/jobs)?)?$|^\/packages(\/\d+\/package_files|\/generic\/.*)?$/.test(
+					sub
+				);
+			if (ci) {
+				if (!ctx.userOf(token)) return json({ message: '401 Unauthorized' }, 401);
+				if (!ctx.levelOf(projectId, token)) return json({ message: '404 Project Not Found' }, 404);
+			}
+			const commitMatch = /^\/repository\/commits\/([0-9a-f]+)$/.exec(sub);
+			if (commitMatch) {
+				const c = commits.find((x) => x.id === commitMatch[1]);
+				if (!c) return json({ message: '404 Commit Not Found' }, 404);
+				const last = [...pipelines.values()]
+					.filter((p) => p.sha === c.id)
+					.sort((a, b) => b.id - a.id)[0];
+				return json({
+					id: c.id,
+					parent_ids: c.parent ? [c.parent] : [],
+					last_pipeline: last ? pipelineJson(last) : null
+				});
+			}
+			if (sub === '/repository/merge_base') {
+				const [a, b] = url.searchParams.getAll('refs[]');
+				if (!commits.some((c) => c.id === a) || !commits.some((c) => c.id === b))
+					return json({ message: '404 Not Found' }, 404);
+				const inB = new Set(ancestors(b));
+				const base = ancestors(a).find((id) => inB.has(id));
+				return base ? json({ id: base }) : json({ message: '404 Not Found' }, 404);
+			}
+			if (sub === '/pipelines') {
+				const sha = url.searchParams.get('sha');
+				return json(
+					[...pipelines.values()]
+						.filter((p) => !sha || p.sha === sha)
+						.sort((a, b) => b.id - a.id)
+						.map(pipelineJson)
+				);
+			}
+			const pipelineMatch = /^\/pipelines\/(\d+)(\/jobs)?$/.exec(sub);
+			if (pipelineMatch) {
+				const p = pipelines.get(Number(pipelineMatch[1]));
+				if (!p) return json({ message: '404 Not found' }, 404);
+				if (!pipelineMatch[2]) return json(pipelineJson(p));
+				// without include_retried, GitLab lists the newest run of each job
+				const newest = [...new Map(p.jobs.map((j) => [j.name, j])).values()];
+				return json(
+					newest
+						.sort((a, b) => b.id - a.id)
+						.map((j) => ({ ...j, web_url: `${webUrl}/-/jobs/${j.id}`, pipeline: { id: p.id } }))
+				);
+			}
+			if (sub === '/packages') {
+				if (!crateFiles.length) return json([]);
+				return json([
+					{ id: CRATE_PACKAGE_ID, name: 'isa_arc_json', version: '0.0.1', package_type: 'generic' }
+				]);
+			}
+			if (sub === `/packages/${CRATE_PACKAGE_ID}/package_files`) {
+				const desc = url.searchParams.get('sort') === 'desc';
+				const files = [...crateFiles].sort((a, b) => (desc ? b.id - a.id : a.id - b.id));
+				return json(
+					files.map((f) => ({
+						id: f.id,
+						package_id: CRATE_PACKAGE_ID,
+						file_name: 'arc-ro-crate-metadata.json',
+						size: f.body.length,
+						file_md5: null,
+						file_sha1: null,
+						file_sha256: f.sha256,
+						pipelines: [pipelineJson(pipelines.get(f.pipelineId)!)]
+					}))
+				);
+			}
+			if (sub === '/packages/generic/isa_arc_json/0.0.1/arc-ro-crate-metadata.json') {
+				const newest = crateFiles[crateFiles.length - 1];
+				if (!newest) return json({ message: '404 Package Not Found' }, 404);
+				downloads++;
+				return new Response(newest.body, {
+					headers: { 'content-type': 'application/octet-stream' }
+				});
+			}
 		}
 
 		if (url.pathname === `${api}/commits` && method === 'POST') {

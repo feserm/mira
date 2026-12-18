@@ -31,8 +31,9 @@ export interface WriteBlockedFile {
  */
 export interface WriteReportEntry {
 	/** `rejected`: one observation was not written; `batch-rejected`: nothing of a batch was;
-	 *  `tie-break`: several data files could take a variable; `warning`: from the planner. */
-	kind: 'rejected' | 'batch-rejected' | 'tie-break' | 'warning';
+	 *  `tie-break`: several data files could take a variable; `warning`: from the planner;
+	 *  `ci-failed`, `ci-timeout`: after a commit, the ARC's CI did not rebuild the RO-Crate (W9). */
+	kind: 'rejected' | 'batch-rejected' | 'tie-break' | 'warning' | 'ci-failed' | 'ci-timeout';
 	message: string;
 	/** ISO timestamps of the first and the latest batch that reported it */
 	firstAt: string;
@@ -53,6 +54,9 @@ export const roCrateStaging = pgTable(
 		// per-request GitLab lookup.
 		path: text('path').notNull(),
 		rawRoCrate: jsonb('raw_ro_crate'),
+		// The commit whose RO-Crate the last Extract read: the package file whose sha256 matched what was
+		// downloaded, and the pipeline that built it (W9). Null when it could not be told.
+		crateCommit: text('crate_commit'),
 
 		extractStatus: etlStepStatus('extract_status').notNull().default('pending'),
 		extractedAt: timestamp('extracted_at'),
