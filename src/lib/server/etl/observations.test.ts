@@ -214,6 +214,36 @@ describe('transformRoCrate: observations from the datamap', () => {
 		expect(r.studyObservationVariables).toHaveLength(3);
 	});
 
+	it('makes a column with the data type NCIT Date a Date scale, and skips values that are no date', async () => {
+		const HEADING: DatamapColumnSpec = { label: 'Heading', type: 'date' };
+		const { crate, dataFiles } = crateWith(
+			[material('P-1'), material('P-2')],
+			[
+				{
+					columns: [DATE_COLUMN, HEADING, SAMPLE_COLUMN],
+					rows: [
+						['2020-06-19', '2020-06-19', 'P-1'],
+						['2020-06-20', 'late', 'P-2']
+					],
+					samples: [{ name: 'P-1' }, { name: 'P-2' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+
+		// The data type term is the scale's, not the column's: the column is a variable, not the date.
+		expect(r.observationVariables.map((v) => v.observationVariableName)).toEqual(['Heading']);
+		expect(r.scales).toEqual([
+			expect.objectContaining({ sourceId: 'scale:Date::', scaleName: 'date', dataType: 'Date' })
+		]);
+		expect(r.observations.map((o) => [o.observationUnitSourceId, o.value])).toEqual([
+			['P-1', '2020-06-19']
+		]);
+		expect(r.report.dataFiles[0].warnings).toEqual([
+			'1 values skipped, Heading: not a date (e.g. "late")'
+		]);
+	});
+
 	it('takes the row selector of the RO-Crate over the sample-name column', async () => {
 		const { crate, dataFiles } = crateWith(
 			[material('P-1'), material('P-2')],

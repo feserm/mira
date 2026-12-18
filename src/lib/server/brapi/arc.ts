@@ -1,13 +1,13 @@
-import { error } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { roCrateStaging } from '$lib/server/db/schema';
 import { accessFailure, checkArcAccess } from '$lib/server/arc-access';
 import { brapiError } from '$lib/server/brapi/auth';
 
-/** What a client sees for an ARC that does not exist, and for one it may not read. */
+/** What a client sees for an ARC that does not exist, and for one it may not read: the same 404, in
+ *  the BrAPI envelope. */
 function unknownArc(repo: string): never {
-	error(404, `Unknown ARC: "${repo}"`);
+	brapiError(404, `Unknown ARC: "${repo}"`);
 }
 
 /**

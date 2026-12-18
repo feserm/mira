@@ -24,6 +24,23 @@ export interface WriteBlockedFile {
 	at: string;
 }
 
+/**
+ * Something `POST /observations` did not write, or a choice it made, kept for the ARC page
+ * (docs/write-back-plan.md W8). The same entry from a later batch (GridScore re-sends everything) is
+ * counted, not repeated. Holds no posted value and no uploader.
+ */
+export interface WriteReportEntry {
+	/** `rejected`: one observation was not written; `batch-rejected`: nothing of a batch was;
+	 *  `tie-break`: several data files could take a variable; `warning`: from the planner. */
+	kind: 'rejected' | 'batch-rejected' | 'tie-break' | 'warning';
+	message: string;
+	/** ISO timestamps of the first and the latest batch that reported it */
+	firstAt: string;
+	lastAt: string;
+	/** how many batches reported it */
+	count: number;
+}
+
 export const etlStepStatus = pgEnum('etl_step_status', ['pending', 'success', 'failed']);
 
 export const roCrateStaging = pgTable(
@@ -61,6 +78,10 @@ export const roCrateStaging = pgTable(
 			.$type<WriteBlockedFile[]>()
 			.notNull()
 			.default([]),
+
+		// What POST /observations did not write, and the routing choices it made (W8). Its own column, not
+		// `import_report`: Transform rewrites that on every import, and these are not about the import.
+		writeReport: jsonb('write_report').$type<WriteReportEntry[]>().notNull().default([]),
 
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')

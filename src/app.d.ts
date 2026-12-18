@@ -1,4 +1,5 @@
 import type { Session, User } from 'better-auth';
+import type { WriteSummary } from '$lib/types/write-back';
 
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
@@ -14,6 +15,8 @@ declare global {
 			authMethod?: 'session' | 'token';
 			// Set by `observeRequest` (observability.ts) for every request except the probes and /metrics.
 			requestId?: string;
+			// Set by `POST /observations` (W8): the batch's outcome and counts, logged and counted by `observeRequest`.
+			write?: WriteSummary;
 		}
 
 		// BrAPI errors also carry the standard `metadata.status` list (see `brapi/auth.ts`).

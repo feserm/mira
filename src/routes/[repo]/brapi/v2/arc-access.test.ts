@@ -47,7 +47,12 @@ describe('every BrAPI handler is found', () => {
 	it('lists the handlers from the file system (a new endpoint is picked up automatically)', () => {
 		expect(HANDLERS.length).toBeGreaterThanOrEqual(7);
 		for (const [, handler] of HANDLERS) expect(typeof handler).toBe('function');
-		expect(WRITE_HANDLERS.map(([file]) => file)).toContain('POST ./observationunits/+server.ts');
+		expect(WRITE_HANDLERS.map(([file]) => file)).toEqual(
+			expect.arrayContaining([
+				'POST ./observationunits/+server.ts',
+				'POST ./observations/+server.ts'
+			])
+		);
 	});
 });
 
@@ -195,7 +200,10 @@ describe.skipIf(!hasTestDb)('BrAPI per-ARC access (stubbed PLANTdataHUB, real Po
 
 		it('lets a member with a write token past the access check', async () => {
 			const res = await write(REPOS.alpha, 'alice');
-			expect([401, 403, 404, 503]).not.toContain(res.status);
+			expect([401, 404, 503]).not.toContain(res.status);
+			// POST /observations then checks the ARC's write credential (none here): a 403 with its fix,
+			// which is not the access check's
+			if (res.status === 403) expect(res.body.message).toMatch(/write credential.*Fix: /);
 		});
 	});
 

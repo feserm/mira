@@ -282,6 +282,18 @@ export const gitlabRequests = counter(
 	['credentials', 'status_class']
 );
 
+// --- Write-back: POST /observations (observability.ts, from locals.write) -----------------------
+export const writeBatches = counter(
+	'mira_write_batches_total',
+	'POST /observations batches, by outcome: committed, nothing (no commit: every observation already in the ARC or rejected), rejected (the batch, nothing written), refused (write-back not ready, or PLANTdataHUB refused the service account), conflict, unavailable, error.',
+	['outcome']
+);
+export const writeObservations = counter(
+	'mira_write_observations_total',
+	'Observations of the batches that reached the planner, by outcome: created (written), exists (already in the ARC, a no-op), rejected (not written).',
+	['outcome']
+);
+
 // --- request_logs queue (db/request-logs.ts) ----------------------------------------------------
 export const requestLogsFlushed = counter(
 	'mira_request_logs_flushed_total',

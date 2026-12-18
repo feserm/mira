@@ -22,4 +22,30 @@ export interface WriteBackPanel {
 	expiresInDays: number | null;
 	/** Data files MIRA stopped writing to because a commit left them outside Git LFS (W7). */
 	blockedFiles: { path: string; commit: string; reason: string; at: string; fix: string }[];
+	/** What POST /observations did not write and the routing choices it made (W8), newest first. */
+	writeReport: {
+		kind: 'rejected' | 'batch-rejected' | 'tie-break' | 'warning';
+		message: string;
+		firstAt: string;
+		lastAt: string;
+		count: number;
+	}[];
+}
+
+/** How a `POST /observations` batch ended (W8), for the request log line and the metrics. */
+export type WriteOutcome =
+	'committed' | 'nothing' | 'rejected' | 'refused' | 'conflict' | 'unavailable' | 'error';
+
+/** What `POST /observations` leaves in `locals.write` for `observeRequest` (observability.ts) to log
+ *  and count. Counts and the outcome only: never a value, a unit, a variable or a token. */
+export interface WriteSummary {
+	outcome: WriteOutcome;
+	/** observations in the body */
+	posted: number;
+	/** what the planner made of them; zero when the batch never reached it */
+	created: number;
+	exists: number;
+	rejected: number;
+	/** the commit written, if any */
+	commit?: string;
 }
