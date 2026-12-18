@@ -42,7 +42,8 @@ GridScore's BrAPI server URL is `https://<mira host>/<ARC path>/brapi/v2`, with 
 3. [ ] **Compare:** `GET /<ARC path>/brapi/v2/observations` returns every posted observation with the same unit, variable,
        value, timestamp (to the second) and collector. Check that the LFS data file is still an LFS pointer in the repository.
 4. [ ] **Export again, unchanged.** Expected: no new commit, no new pipeline; the response says "no commit".
-5. [ ] **Correct a value** in GridScore and export. Expected: one commit with one new row; GET serves both values.
+5. [ ] **Correct a value** in GridScore and export. Expected: one commit with one new row and the old value's cell
+       emptied (the commit message lists it); GET serves only the new value.
 6. [ ] **Re-import the corrected trial into GridScore.** Note what GridScore does with two values for one trait
        (ADR open question 4).
 

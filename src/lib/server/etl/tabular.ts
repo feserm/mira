@@ -40,18 +40,41 @@ export function detectDelimiter(text: string): string {
 	return best;
 }
 
+/** One record of a delimited text and where each of its cells is in that text: `[start, end)`
+ *  character offsets, a quoted cell with its quotes. */
+export interface DelimitedRecord {
+	cells: string[];
+	spans: [number, number][];
+}
+
 /** RFC 4180 parsing with a given delimiter. Blank lines are dropped. */
 export function parseDelimited(text: string, delimiter = detectDelimiter(text)): string[][] {
-	const rows: string[][] = [];
-	let row: string[] = [];
+	return parseDelimitedRecords(text, delimiter).map((r) => r.cells);
+}
+
+/** As `parseDelimited`, with the position of every cell, so that the write path can change one cell
+ *  and leave every other byte of the file as it was. */
+export function parseDelimitedRecords(
+	text: string,
+	delimiter = detectDelimiter(text)
+): DelimitedRecord[] {
+	const records: DelimitedRecord[] = [];
+	let cells: string[] = [];
+	let spans: [number, number][] = [];
 	let cell = '';
+	let cellStart = 0;
 	let quoted = false;
 
-	const endRow = () => {
-		row.push(cell);
-		if (row.length > 1 || row[0] !== '') rows.push(row);
-		row = [];
+	const endCell = (at: number) => {
+		cells.push(cell);
+		spans.push([cellStart, at]);
 		cell = '';
+	};
+	const endRow = (at: number) => {
+		endCell(at);
+		if (cells.length > 1 || cells[0] !== '') records.push({ cells, spans });
+		cells = [];
+		spans = [];
 	};
 
 	for (let i = 0; i < text.length; i++) {
@@ -70,17 +93,18 @@ export function parseDelimited(text: string, delimiter = detectDelimiter(text)):
 		} else if (char === '"' && cell === '') {
 			quoted = true;
 		} else if (char === delimiter) {
-			row.push(cell);
-			cell = '';
+			endCell(i);
+			cellStart = i + 1;
 		} else if (char === '\r' || char === '\n') {
+			endRow(i);
 			if (char === '\r' && text[i + 1] === '\n') i++;
-			endRow();
+			cellStart = i + 1;
 		} else {
 			cell += char;
 		}
 	}
-	if (cell !== '' || row.length > 0) endRow();
-	return rows;
+	if (cell !== '' || cells.length > 0) endRow(text.length);
+	return records;
 }
 
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];

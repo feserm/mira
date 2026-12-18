@@ -66,7 +66,9 @@ export function toPostedObservation(item: unknown): PostedObservation {
 		studyDbId: text(o.studyDbId),
 		value: text(o.value),
 		observationTimeStamp: text(o.observationTimeStamp),
-		collector: text(o.collector)
+		collector: text(o.collector),
+		// GridScore: 'single' for a trait without repeats, 'multi' for one with (ADR 0007 section 12).
+		single: isObject(o.additionalInfo) && o.additionalInfo.traitMType === 'single'
 	};
 }
 
@@ -135,9 +137,13 @@ export function buildReply(input: ReplyInput): Reply {
 	const created = outcomes.filter((o) => o.status === 'created').length;
 	const exists = outcomes.filter((o) => o.status === 'exists').length;
 	const rejected = outcomes.length - created - exists;
+	const replaced = input.report.replaced.length;
+	const replacedText = replaced
+		? `, ${plural(replaced, 'earlier value')} replaced (variables that hold one value per unit)`
+		: '';
 	status.unshift({
 		messageType: 'INFO',
-		message: `${plural(created, 'observation')} written, ${exists} already in the ARC, ${rejected} rejected. ${eventualConsistencyNote(input.commit, input.reimportQueued)}`
+		message: `${plural(created, 'observation')} written, ${exists} already in the ARC, ${rejected} rejected${replacedText}. ${eventualConsistencyNote(input.commit, input.reimportQueued)}`
 	});
 
 	for (const t of input.report.tieBreaks) {

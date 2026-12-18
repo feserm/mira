@@ -44,7 +44,7 @@ For a batch, MIRA
 5. commits all changed files in **one GitLab commit** with `last_commit_id` on every update, and
 6. **does not touch the database directly.** The new rows reach the BrAPI tables only through the next ETL run.
 
-The commit message names the writer (the MIRA token owner and the `uploadedBy` value) in a trailer; the author is the service account. MIRA never edits an existing row, never deletes and never rewrites a file: **append-only**. Corrections are new observations with their own timestamp, which is what GridScore sends anyway.
+The commit message names the writer (the MIRA token owner and the `uploadedBy` value) in a trailer; the author is the service account. MIRA never deletes a row and never rewrites a file: it appends, and the one edit it makes to existing content is emptying the cell of a value that a posted one replaces (section 12, added 2026-12-18; this was **append-only** before). Corrections are new observations with their own timestamp, which is what GridScore sends anyway.
 
 The **observation file format is a shared contract** with the later pull path and with MIRA's reader. It is the wide format the reader already parses, with a datetime column that now carries a full ISO timestamp.
 
@@ -136,6 +136,17 @@ The ETL must read what the writer writes (the contract in section 1):
 - **The observation `sourceId`** (`path|sample|variable|instant`, the instant as a UTC ISO string) carries the full timestamp now that the reader reads times, so two sessions on the same day are two observations. The format is frozen before production (it feeds the deterministic IDs).
 - **IDs become deterministic** (`uuid v5` over arc id, SQL table name and source id, `brapiId` in `src/lib/server/brapi/ids.ts`; they were random and only kept stable by the upsert until migration `0012_deterministic_ids` rebuilt every ARC once). This is what lets the `POST /observations` response return the `observationDbId` that a later `GET` serves, although the row only reaches the database with the next import. Strictly a Load change, listed here because it shares the frozen `sourceId`.
 
+### 12. A variable that holds one value per unit: the posted value replaces (added 2026-12-18)
+
+The production test (`spikes/gridscore-mock/gridscore-capture-P3.md`) showed the cost of append-only: a correction in GridScore left the old and the new value in the ARC, and every client served both. GridScore says which traits hold one value: every posted observation carries `additionalInfo.traitMType`, `'single'` for a trait without repeats and `'multi'` for one with (`src/plugins/brapi.ts` in cropgeeks/gridscore-next-client). In all 3506 captured observations it was `'single'`.
+
+- An observation with `traitMType: 'single'` **replaces every other value of its unit and variable** in the ARC: their cells are emptied in the same commit, in whichever data file they are. Without the flag (another client, or `'multi'`), nothing changes: the value is appended and the others stay.
+- **The later time wins.** A posted value older than one the ARC or the same batch has for that unit and variable is rejected (`outdated`), so a device with stale data cannot undo a correction made on another one.
+- A cell is emptied **in place**: its bytes go, every other byte of the file stays (delimiter, quoting, line endings, encoding), and the row stays even when it is left without values, so that no `row=N` selector moves and its assay-table row stays. A row with no value is read as no observation. If emptying would leave a record blank (a one-column file), the reader would drop it and renumber the rows after it, so the batch is refused instead.
+- An unchanged export also removes what its values replace. An ARC holding both values from before this section loses the old one on the next export from GridScore, in one commit; after that the export writes nothing again.
+- The old value stays in git history. The commit message lists each replaced value (unit, variable, value, time, file and row), and the reply counts them.
+- Section 2 is unchanged: the same key with another value is still a conflict. A GridScore correction never has the old key, because it carries a new timestamp.
+
 ## Alternatives considered
 
 - **Commit to an ingest branch and open a merge request by default.** Gives owners a review gate, but data is invisible until merged, which breaks the read-after-write BrAPI expectation, and ARC users are git newcomers who would not know to merge. Kept as an opt-in for curated ARCs.
@@ -153,7 +164,7 @@ The ETL must read what the writer writes (the contract in section 1):
 - **A commit is permanent.** GitLab keeps history, and deleting an ARC leaves a tombstone on this instance, so test writes belong on scratch branches or scratch ARCs and every write is deliberate.
 - **Eventual consistency of about a minute** between the 200 and the GET. A client that posts and immediately reads will not see its data. This is documented in the response and on the ARC page.
 - **A repeated export is cheap but not free:** it re-checks every observation against the files. The check is local (data files already in memory), not a GitLab round trip per observation.
-- Corrections leave **both values** in the ARC and in MIRA's GET. A client that expects one value per variable and unit (GridScore's "Allow repeats = 0") sees two. A "latest only" view is possible on the read side but is not part of this ADR.
+- ~~Corrections leave **both values** in the ARC and in MIRA's GET.~~ Since section 12, a correction from GridScore replaces the old value in the ARC. A client that does not send `traitMType` still appends, and both values are served.
 - ARCs without a row and column per sample cannot receive GridScore writes. MIRA says so instead of guessing.
 - The reader changes (datetimes, collector, selectors) apply to **all** ARCs on the next import, not only written ones.
 - `import_report` carries more kinds of entries; the ARC page already shows it.
@@ -163,7 +174,7 @@ The ETL must read what the writer writes (the contract in section 1):
 1. ~~**Does `last_pipeline` come back on a normal commit response?**~~ Answered 2026-12-18 (W9): **nothing depends on it.** The wait for the CI runs in the worker, after the request, and asks `GET /repository/commits/:sha`, whose `last_pipeline` was measured (W7 spike, and again on project 4800), then `GET /pipelines?sha=`; while neither shows a pipeline it waits and asks again. What the `POST` answer itself carries stays unchecked and unused.
 2. ~~**Which host does the LFS upload go to**, and is it in the web pod's egress?~~ Answered 2026-12-17 (W7 spike): PLANTdataHUB itself (`<project>.git/gitlab-lfs/objects/<oid>/<size>`), already in the egress. The **read** of an LFS file is the one that leaves PLANTdataHUB: `lfs=true` redirects to `s3.bwsfs.uni-freiburg.de`, for Extract (worker) and for the writer (web); `docs/network-policy.md` section 6.
 3. **How does investigation order relate to time or stage** in real ARCs? It decides the routing tie-break in section 4. Until it is known, every tie-break is reported (section 4).
-4. **What does GridScore do with two values for a trait that allows no repeats** when it re-imports a corrected trial from MIRA? Untested.
+4. ~~**What does GridScore do with two values for a trait that allows no repeats** when it re-imports a corrected trial from MIRA?~~ Answered 2026-12-18 (`gridscore-capture-P4.md`): nothing, because GridScore never reads observations; a trial it imports from MIRA has no values. Since section 12, the ARC no longer holds two values for such a trait anyway.
 5. **Why did the A7 to A9 captures fail?** The same reply shape worked in A4, A6 and A12. A damaged served design (an early mock bug) and leftover client state are both plausible and were not separated. It does not change the contract, but it is not explained.
 6. ~~**Are ARCtrl-edited workbooks safe for hand-edited ones?**~~ Answered 2026-12-17 (W6 spike, `spikes/arctrl-xlsx-bytes/`): ARCtrl reads and writes workbooks from bytes and keeps everything in its model (81 of 81 public workbooks, including Excel-, LibreOffice- and openpyxl-saved ones). It drops everything else: formatting and column widths (found in 8 of the 81), and in a hand-made test also extra sheets, comments, merged cells, validations and frozen panes. **Decision: that is accepted.** Content outside the ARC model is not part of the ARC, so MIRA writes workbooks through ARCtrl without checking for it or refusing.
 7. **Does the default for freshly created ARCs allow Developers to push to `main`?** The benchmark ARC does not, and the owner says rules were never changed.

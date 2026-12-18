@@ -62,6 +62,8 @@ export interface WriteSummary {
 	created: number;
 	exists: number;
 	rejected: number;
+	/** values of the ARC that posted ones replaced (variables that hold one value per unit) */
+	replaced?: number;
 	/** the commit written, if any */
 	commit?: string;
 }

@@ -284,6 +284,7 @@ export const POST: RequestHandler = async (event) => {
 		created: result.plan.outcomes.filter((o) => o.status === 'created').length,
 		exists: result.plan.outcomes.filter((o) => o.status === 'exists').length,
 		rejected: result.plan.outcomes.filter((o) => o.status === 'rejected').length,
+		replaced: result.plan.report.replaced.length,
 		commit: committed?.commit
 	});
 

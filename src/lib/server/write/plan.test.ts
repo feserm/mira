@@ -27,6 +27,7 @@ import {
 import a12 from '$lib/server/test-support/fixtures/gridscore/a12-exports.json';
 import b2 from '$lib/server/test-support/fixtures/gridscore/b2-export.json';
 import { readAssayWorkbook } from './assay-workbook';
+import { toPostedObservation } from './observations-reply';
 import { BatchRejected, planBatch, type PlanResult, type PostedObservation } from './plan';
 
 /* --- the GridScore trial ------------------------------------------------------------------- */
@@ -77,12 +78,14 @@ type Posted = {
 	observationTimeStamp: string;
 	value: string;
 	collector?: string;
+	additionalInfo?: { traitMType?: string };
 };
 
-/** GridScore's body with the mock's IDs replaced by this ARC's (the unit id is the plot name). */
+/** GridScore's body with the mock's IDs replaced by this ARC's (the unit id is the plot name), read
+ *  as the route reads it (`traitMType: 'single'` becomes `single`). */
 const toArc = (r: TransformResult, body: Posted[]): PostedObservation[] =>
 	body.map((o) => ({
-		...o,
+		...toPostedObservation(o),
 		observationUnitDbId: unitDbId(o.observationUnitDbId),
 		observationVariableDbId: variableDbId(r, variableName(o.observationVariableDbId as TraitId)),
 		studyDbId: studyDbId(STUDY)
@@ -118,6 +121,20 @@ const expected = (body: Posted[]) =>
 		value: o.value,
 		collector: o.collector ?? null
 	}));
+
+/** What an import serves when every variable holds one value per unit: the latest of each unit and
+ *  variable. */
+const latestPerPair = <T extends { unit: string; variable: string; instant?: string }>(
+	list: T[]
+) => {
+	const latest = new Map<string, T>();
+	for (const o of list) {
+		const key = `${o.unit}|${o.variable}`;
+		const known = latest.get(key);
+		if (!known || (o.instant ?? '') > (known.instant ?? '')) latest.set(key, o);
+	}
+	return [...latest.values()];
+};
 
 const sortKey = (o: { unit: string; variable: string; instant?: string }) =>
 	`${o.unit}|${o.variable}|${o.instant}`;
@@ -156,6 +173,8 @@ afterAll(() => vi.unstubAllGlobals());
 
 describe('planBatch: GridScore exports read back unchanged (the central test)', () => {
 	it('A12: first export, two unchanged re-exports, a new observation, a correction', async () => {
+		// GridScore's traits hold one value per unit (`traitMType: 'single'`): a posted value replaces
+		// the unit's other values of that variable, the historical ones of 2019 too.
 		const exports = a12.exports as Posted[][];
 		const world = trialWorld(plotsOf(...exports));
 		let files = await arcFiles(world);
@@ -183,10 +202,10 @@ describe('planBatch: GridScore exports read back unchanged (the central test)', 
 				body.map((o) => (fresh.includes(o) ? 'created' : 'exists'))
 			);
 
-			// The import serves what was there plus everything posted so far, nothing else.
+			// The import serves the latest of what was there and what was posted, nothing else.
 			const now = served(step.imported);
 			expect(sorted(now.map(withoutId))).toEqual(
-				sorted([...initial.map(withoutId), ...expected(posted)])
+				sorted(latestPerPair([...initial.map(withoutId), ...expected(posted)]))
 			);
 
 			// Every outcome carries the observationDbId a GET serves, the same on every export.
@@ -201,18 +220,20 @@ describe('planBatch: GridScore exports read back unchanged (the central test)', 
 			files = step.files;
 		}
 
-		// The correction (export 5) adds a value with a new timestamp; both stay.
+		// The correction (export 5) has a new timestamp: it replaces the value of export 4.
 		const maturity = served(await importArc(world, files)).filter(
 			(o) => o.unit === 'G03-r4-c3' && o.variable === 'Maturity'
 		);
-		expect(maturity.map((o) => o.value).sort()).toEqual(['2026-12-17', '2026-12-18']);
+		expect(maturity.map((o) => o.value)).toEqual(['2026-12-18']);
 
-		// Traits entered together share a row: export 1 wrote 2 rows for 5 observations.
+		// Traits entered together share a row: export 1 wrote 2 rows for 5 observations. Replaced
+		// values are emptied in place; their rows stay, so no row=N selector moves.
 		const text = dataText(files, SCORES);
 		expect(text.split('\n').filter(Boolean)).toHaveLength(1 + 1 + 2 + 1 + 1);
 		expect(text).toContain(
 			'2026-12-17T13:05:52+0100\tG01-r1-c1\t2026-12-17\t2026-12-18\t2026-12-19\t2\t\n'
 		);
+		expect(text).toContain('\n2019-07-01\tG01-r1-c1\t\t\t\t\t98.5\n');
 	});
 
 	it('B2: a historical export with a collector; posting it again writes nothing', async () => {
@@ -226,11 +247,10 @@ describe('planBatch: GridScore exports read back unchanged (the central test)', 
 		expect(first.plan.kind).toBe('write');
 		expect(first.plan.outcomes.every((o) => o.status === 'created')).toBe(true);
 		expect(sorted(served(first.imported).map(withoutId))).toEqual(
-			sorted([...initial.map(withoutId), ...expected(body)])
+			sorted(latestPerPair([...initial.map(withoutId), ...expected(body)]))
 		);
-		expect(new Set(served(first.imported).map((o) => o.collector))).toEqual(
-			new Set([null, 'Ada Field'])
-		);
+		// Every value served is one GridScore posted: B2 replaces all five of the historical row.
+		expect(new Set(served(first.imported).map((o) => o.collector))).toEqual(new Set(['Ada Field']));
 		// Every new row is placed by its selector, none by name.
 		expect(first.imported.report.dataFiles[0].matchedBy.rowSelector).toBe(
 			first.plan.kind === 'write' ? first.plan.dataFiles[0].rows.length : -1
@@ -626,5 +646,203 @@ describe('planBatch: appending to data files and assay tables', () => {
 			['p-1', 'Ben Plot'],
 			['p-2', null]
 		]);
+	});
+});
+
+/* --- variables that hold one value per unit (ADR 0007 section 12) ------------------------------ */
+
+describe('planBatch: a variable that holds one value per unit', () => {
+	const at = '2026-12-17T11:36:12+0100';
+
+	async function setup() {
+		const world = trialWorld(['plot-1', 'plot-2']);
+		const files = await arcFiles(world);
+		const r = await importArc(world, files);
+		const ob = (over: Partial<PostedObservation>): PostedObservation => ({
+			observationUnitDbId: unitDbId('plot-2'),
+			observationVariableDbId: variableDbId(r, variableName('var-plant-height')),
+			observationTimeStamp: at,
+			value: '50',
+			...over
+		});
+		return { world, files, ob };
+	}
+	const valuesOf = (imported: TransformResult, unit: string) =>
+		served(imported)
+			.filter((o) => o.unit === unit)
+			.map((o) => [o.variable, o.value]);
+
+	it('replaces the unit’s other values: emptied in place, their row kept', async () => {
+		const { world, files, ob } = await setup();
+		const {
+			plan,
+			files: after,
+			imported
+		} = await post(world, files, [
+			ob({ observationUnitDbId: unitDbId('plot-1'), value: '101', single: true })
+		]);
+		expect(plan.outcomes.map((o) => o.status)).toEqual(['created']);
+		expect(plan.report.replaced).toEqual([
+			{
+				unit: 'plot-1',
+				variable: 'Plant_Height',
+				value: '98.5',
+				instant: parseObservationDate('2019-07-01'),
+				path: SCORES,
+				row: 2
+			}
+		]);
+		expect(plan).toMatchObject({
+			dataFiles: [{ path: SCORES, cleared: [{ row: 2, col: 7 }], rows: [{ row: 3 }] }]
+		});
+		expect(dataText(after, SCORES)).toBe(
+			dataText(files, SCORES).replace('\t6\t98.5\n', '\t6\t\n') + `${at}\tplot-1\t\t\t\t\t101\n`
+		);
+		// The other values of the historical row are other variables: they stay.
+		expect(valuesOf(imported, 'plot-1')).toEqual([
+			['Awn_tipping', '2019-06-01'],
+			['Heading', '2019-06-10'],
+			['Maturity', '2019-07-20'],
+			['Row_type', '6'],
+			['Plant_Height', '101']
+		]);
+	});
+
+	it('appends without replacing for a variable with repeats or a client that does not say', async () => {
+		const { world, files, ob } = await setup();
+		const { plan, imported } = await post(world, files, [
+			ob({ observationUnitDbId: unitDbId('plot-1'), value: '101', single: false })
+		]);
+		expect(plan.report.replaced).toEqual([]);
+		expect(plan).toMatchObject({ dataFiles: [{ cleared: [] }] });
+		expect(
+			valuesOf(imported, 'plot-1').filter(([variable]) => variable === 'Plant_Height')
+		).toEqual([
+			['Plant_Height', '98.5'],
+			['Plant_Height', '101']
+		]);
+	});
+
+	it('rejects a value older than one the ARC or the batch has', async () => {
+		const { world, files, ob } = await setup();
+		const { plan, imported } = await post(world, files, [
+			ob({
+				observationUnitDbId: unitDbId('plot-1'),
+				observationTimeStamp: '2018-07-01',
+				value: '90',
+				single: true
+			}),
+			ob({ observationTimeStamp: '2026-12-17T09:00:00Z', value: '40', single: true }),
+			ob({ value: '50', single: true })
+		]);
+		expect(plan.outcomes.map((o) => (o.status === 'rejected' ? o.reason : o.status))).toEqual([
+			'outdated',
+			'outdated',
+			'created'
+		]);
+		expect(plan.outcomes[0]).toMatchObject({ message: expect.stringContaining('"98.5"') });
+		expect(plan.outcomes[1]).toMatchObject({
+			message: expect.stringContaining('the batch has a later value')
+		});
+		expect(plan.report.replaced).toEqual([]);
+		expect(valuesOf(imported, 'plot-1')).toContainEqual(['Plant_Height', '98.5']);
+		expect(valuesOf(imported, 'plot-2')).toEqual([['Plant_Height', '50']]);
+	});
+
+	it('an unchanged export removes what its value replaced, then writes nothing', async () => {
+		// Written before MIRA knew the flag: a value and its correction, both in the ARC.
+		const { world, files, ob } = await setup();
+		const before = await post(world, files, [
+			ob({ observationTimeStamp: '2026-12-17T09:00:00Z', value: '50' }),
+			ob({ value: '150' })
+		]);
+		expect(valuesOf(before.imported, 'plot-2')).toEqual([
+			['Plant_Height', '50'],
+			['Plant_Height', '150']
+		]);
+
+		const healed = await post(world, before.files, [ob({ value: '150', single: true })]);
+		expect(healed.plan.kind).toBe('write');
+		expect(healed.plan.outcomes.map((o) => o.status)).toEqual(['exists']);
+		expect(healed.plan).toMatchObject({
+			dataFiles: [{ rows: [], cleared: [{ row: 3, col: 7 }] }],
+			assays: []
+		});
+		expect(valuesOf(healed.imported, 'plot-2')).toEqual([['Plant_Height', '150']]);
+
+		const again = await post(world, healed.files, [ob({ value: '150', single: true })]);
+		expect(again.plan.kind).toBe('nothing-to-do');
+	});
+
+	describe('leaves every other byte of the file as it was', () => {
+		const NOTE = { label: 'note', header: 'note' } satisfies DatamapColumnSpec;
+		const latin1 = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+
+		async function replace(file: World['assays'][number]['files'][number]) {
+			const world: World = {
+				studies: [{ identifier: STUDY, samples: ['p-1', 'p-2'] }],
+				assays: [{ identifier: 'scoring', files: [file] }]
+			};
+			const files = await arcFiles(world);
+			const r = await importArc(world, files);
+			const result = await post(world, files, [
+				{
+					observationUnitDbId: unitDbId('p-1'),
+					observationVariableDbId: variableDbId(r, 'note'),
+					observationTimeStamp: at,
+					value: 'new',
+					single: true
+				}
+			]);
+			const path = dataPath('scoring', file.name);
+			const bytes = result.files.dataFiles.find((f) => f.path === path)!.content!;
+			return { ...result, bytes };
+		}
+		const links = [{ sample: 'p-1' }, { sample: 'p-2' }];
+		const columns = [DATE_COLUMN, SAMPLE_COLUMN, NOTE];
+
+		it('a quoted cell, CRLF, a blank line, no final line ending', async () => {
+			const text =
+				'date,sample,note\r\n2019-07-01,p-1,"old, ""quoted"""\r\n\r\n2019-07-02,p-2,keep';
+			const { bytes, imported } = await replace({
+				name: 'notes.csv',
+				columns,
+				rows: [],
+				text,
+				links
+			});
+			expect(new TextDecoder().decode(bytes)).toBe(
+				`date,sample,note\r\n2019-07-01,p-1,\r\n\r\n2019-07-02,p-2,keep\r\n${at},p-1,new`
+			);
+			expect(served(imported).map((o) => [o.unit, o.value])).toEqual([
+				['p-2', 'keep'],
+				['p-1', 'new']
+			]);
+		});
+
+		it('UTF-8 with a byte order mark and other characters outside ASCII', async () => {
+			const text = '\ufeffdate\tsample\tnote\n2019-07-01\tp-2\tGröße\n2019-07-02\tp-1\tälter\n';
+			const { bytes } = await replace({ name: 'notes.txt', columns, rows: [], text, links });
+			expect(bytes).toEqual(
+				new TextEncoder().encode(
+					`\ufeffdate\tsample\tnote\n2019-07-01\tp-2\tGröße\n2019-07-02\tp-1\t\n${at}\tp-1\tnew\n`
+				)
+			);
+		});
+
+		it('Windows-1252', async () => {
+			const text = 'date\tsample\tnote\n2019-07-01\tp-2\tGröße\n2019-07-02\tp-1\tälter\n';
+			const { bytes } = await replace({
+				name: 'notes.txt',
+				columns,
+				rows: [],
+				text,
+				latin1: true,
+				links
+			});
+			expect(bytes).toEqual(
+				latin1(`date\tsample\tnote\n2019-07-01\tp-2\tGröße\n2019-07-02\tp-1\t\n${at}\tp-1\tnew\n`)
+			);
+		});
 	});
 });

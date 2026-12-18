@@ -19,8 +19,8 @@ For client developers: [write-back-api.md](write-back-api.md). For the design:
 What MIRA changes in the ARC:
 
 - **The data file:** new rows at the end. One row per plot and time, one column per trait; traits not scored
-  at that time stay empty. The date column gets the time as the app sent it. MIRA never edits, reorders or
-  deletes a row that is already there.
+  at that time stay empty. The date column gets the time as the app sent it. MIRA never reorders or deletes
+  a row that is already there; the only edit is emptying a corrected value's cell (below).
 - **The assay table** (`isa.assay.xlsx`): one new row per new data row. It links the plot to that row of the
   file (`<file>#row=N`) and names the person who scored it in a `Performer` column. If the table has no
   `Performer` column, MIRA adds one; it stays empty for the old rows.
@@ -33,8 +33,11 @@ What MIRA does not do:
 
 - **It writes nothing twice.** GridScore sends every score again on every export. A score that is already
   in the ARC (same plot, trait and time, same value) is skipped. An export with nothing new makes no commit.
-- **It does not overwrite.** A corrected value comes from GridScore with a new time, so it is a new row.
-  Both values stay in the ARC, and MIRA serves both.
+- **It does not keep a corrected value twice.** A corrected value comes from GridScore with a new time, so it
+  is a new row, and for a trait that allows no repeats in GridScore MIRA empties the old value's cell in the
+  same commit. The commit message lists what it replaced, and git keeps the old value in its history. A
+  trait that allows repeats keeps every value. A value older than the one in the ARC is not written, so an
+  out-of-date device cannot undo a correction.
 - **It does not create plots, traits, columns or data files.** Everything a score goes into must already be
   in the ARC (section 2).
 
