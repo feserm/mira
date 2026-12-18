@@ -1,6 +1,10 @@
 # Release notes
 
-## Unreleased
+## 0.4.1 (2026-12-18)
+
+### Upgrading
+
+No migration, nothing needs to stop. One new setting, `WRITE_RESOLVE_DELAY_MS` (chart `writeBack.resolveDelayMs`), defaults to 1000 ms; leave it unset unless exports of large trials still fail.
 
 ### Fixed
 
