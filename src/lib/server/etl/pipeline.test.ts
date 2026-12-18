@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { roCrateStaging, type EtlJob } from '$lib/server/db/schema';
+import { program, roCrateStaging, trial, type EtlJob } from '$lib/server/db/schema';
 import { arcSpec, roCrate } from '$lib/server/test-support/arc-fixtures';
 import {
 	addDatamap,
@@ -31,6 +31,18 @@ vi.mock('$lib/server/env', () => ({
 
 const ARC_ID = 42;
 const PATH = 'Sample-Group/Sample-ARC';
+/** The project as GitLab describes it: the namespace becomes the ARC's BrAPI program. */
+const PROJECT = {
+	id: ARC_ID,
+	path: PATH,
+	namespace: {
+		id: 7,
+		name: 'Sample Group',
+		path: 'sample-group',
+		kind: 'group',
+		full_path: 'plants/sample-group'
+	}
+};
 const TOKEN = 'test-token';
 
 /** What the stubbed PLANTdataHUB answers. Replaced per test. */
@@ -87,7 +99,7 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 		seen.length = 0;
 		gitlab = {
 			crate: [() => json(roCrate(arcSpec()))],
-			project: () => json({ id: ARC_ID, path: PATH })
+			project: () => json(PROJECT)
 		};
 	});
 	afterEach(async () => {
@@ -141,6 +153,8 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 		expect(row).toMatchObject({
 			arcId: ARC_ID,
 			path: PATH,
+			groupPath: 'plants/sample-group',
+			groupName: 'Sample Group',
 			extractStatus: 'success',
 			transformStatus: 'success',
 			loadStatus: 'success',
@@ -161,8 +175,17 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 			study: 2,
 			contact: 4,
 			germplasm: 2,
-			observation_unit: 2
+			observation_unit: 2,
+			program: 1
 		});
+		const [programRow] = await t.db.select().from(program);
+		expect(programRow).toMatchObject({
+			arcId: ARC_ID,
+			sourceId: 'plants/sample-group',
+			name: 'Sample Group'
+		});
+		const [trialRow] = await t.db.select().from(trial);
+		expect(trialRow.programId).toBe(programRow.id);
 	});
 
 	it("calls PLANTdataHUB with the importing user's token, for the project, the RO-Crate and its package", async () => {
@@ -199,7 +222,7 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 			});
 			gitlab = {
 				crate: [() => json(withMissing.crate)],
-				project: () => json({ id: ARC_ID, path: PATH, default_branch: 'main' }),
+				project: () => json({ ...PROJECT, default_branch: 'main' }),
 				files: { [DATA]: () => new Response(Buffer.from(withData.dataFile.content!)) }
 			};
 		});

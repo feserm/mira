@@ -8,21 +8,41 @@ import { arcSpec, roCrate, type ArcSpec } from './arc-fixtures';
 import { addDatamap, type DatamapSpec } from './datamap-fixtures';
 import type { AppDb } from './dml-db';
 
+/** The GitLab group holding an ARC's project, as Extract records it (Load makes it the program). */
+export interface GroupSpec {
+	path: string;
+	name: string;
+}
+
 /** The `ro_crate_staging` row every arc-scoped table points at (Extract creates it in production). */
-export async function stageArc(db: AppDb, arcId: number, path: string, userId?: string) {
+export async function stageArc(
+	db: AppDb,
+	arcId: number,
+	path: string,
+	userId?: string,
+	group?: GroupSpec
+) {
+	const groupColumns = { groupPath: group?.path ?? null, groupName: group?.name ?? null };
 	await db
 		.insert(roCrateStaging)
-		.values({ arcId, path, extractStatus: 'success', extractedBy: userId })
-		.onConflictDoUpdate({ target: roCrateStaging.arcId, set: { path } });
+		.values({ arcId, path, ...groupColumns, extractStatus: 'success', extractedBy: userId })
+		.onConflictDoUpdate({ target: roCrateStaging.arcId, set: { path, ...groupColumns } });
 }
 
 /** Stage an ARC and run the real Transform and Load on a generated fixture, with the data files of
  *  the given datamaps as Extract would have staged them. */
 export async function importArc(
 	db: AppDb,
-	opts: { arcId: number; path: string; spec?: ArcSpec; userId?: string; datamaps?: DatamapSpec[] }
+	opts: {
+		arcId: number;
+		path: string;
+		spec?: ArcSpec;
+		userId?: string;
+		datamaps?: DatamapSpec[];
+		group?: GroupSpec;
+	}
 ) {
-	await stageArc(db, opts.arcId, opts.path, opts.userId);
+	await stageArc(db, opts.arcId, opts.path, opts.userId, opts.group);
 	let crate = roCrate(opts.spec ?? arcSpec());
 	const dataFiles = (opts.datamaps ?? []).map((datamap) => {
 		const added = addDatamap(crate, datamap);
@@ -69,6 +89,7 @@ export async function rowIds(db: AppDb, tables: string[]): Promise<Record<string
 
 /** Tables the ETL writes entities into, besides `ro_crate_staging` and `etl_job`. */
 export const ENTITY_TABLES = [
+	'program',
 	'trial',
 	'study',
 	'contact',

@@ -158,6 +158,13 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 				id,
 				visibility: project.visibility,
 				path: `project-${id}`,
+				namespace: {
+					id: 1,
+					name: 'Test Group',
+					path: 'test-group',
+					kind: 'group',
+					full_path: 'test-group'
+				},
 				web_url: webUrlOf(base, id),
 				default_branch: branches.get(id)?.name ?? 'main',
 				permissions: {

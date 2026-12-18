@@ -86,6 +86,16 @@ describe('golden fixture: a real RO-Crate', () => {
 			]);
 			const field2016 = r.studies.find((s) => s.sourceId === 'field2016')!;
 			expect([field2016.startDate, field2016.endDate]).toEqual(['2016-04-27', '2016-09-13']);
+			// the assay that takes the studies' samples is a phenotyping assay; field2017 has no samples
+			expect(Object.fromEntries(r.studies.map((s) => [s.sourceId, s.studyType ?? null]))).toEqual({
+				field2016: 'plant phenotyping protocol',
+				field2017: null,
+				field2018: 'plant phenotyping protocol',
+				field2019: 'plant phenotyping protocol',
+				glasshouse: 'plant phenotyping protocol',
+				phenosphere2016Sim: 'plant phenotyping protocol',
+				phenosphereAvg: 'plant phenotyping protocol'
+			});
 			// seven study locations, three distinct sites: one row per site within the ARC
 			expect(r.locations).toHaveLength(3);
 			expect(r.studyLocations).toHaveLength(7);

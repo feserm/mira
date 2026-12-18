@@ -165,6 +165,8 @@ export async function extractRoCrate(token: string, userId: string, arcId: numbe
 			.values({
 				arcId,
 				path: project.path,
+				groupPath: project.namespace.full_path,
+				groupName: project.namespace.name,
 				rawRoCrate: raw,
 				crateCommit: crateCommit ?? null,
 				extractStatus: 'success',
@@ -175,6 +177,8 @@ export async function extractRoCrate(token: string, userId: string, arcId: numbe
 				target: roCrateStaging.arcId,
 				set: {
 					path: project.path,
+					groupPath: project.namespace.full_path,
+					groupName: project.namespace.name,
 					rawRoCrate: raw,
 					crateCommit: crateCommit ?? null,
 					extractStatus: 'success',

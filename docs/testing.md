@@ -97,10 +97,10 @@ Transform and Load handle Germplasm, Location and ObservationUnit. What is reall
 - Observations come only from delimited-text data files (CSV/TSV); `.xlsx` data files are reported as
   unsupported. `observations/table`, the `search/*` endpoints and an observation's `season` are not
   implemented.
-- Program: `trial.programId` is never set; `programName` is always null in BrAPI output.
+- Program: only `programName` (the ARC's GitLab group) is set; the other program fields stay null.
 - Seasons, crossing projects, pedigree, seed lots, samples.
-- BrAPI endpoints beyond `serverinfo`, `trials`, `studies`, `locations`, `observationunits`,
-  `observations` (+ `/{id}`), `variables` (+ `/{id}`), `germplasm` and `germplasm/{id}/mcpd` (no
+- BrAPI endpoints beyond `serverinfo`, `programs`, `trials`, `studies`, `studytypes`, `locations`,
+  `observationunits`, `observations` (+ `/{id}`), `variables` (+ `/{id}`), `germplasm` and `germplasm/{id}/mcpd` (no
   `images`, `events`, ...).
 - No test of the web UI (`/arcs`), of token refresh against GitLab, or of PgBouncer.
 

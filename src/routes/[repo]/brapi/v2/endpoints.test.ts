@@ -11,6 +11,7 @@ import {
 } from '$lib/server/test-support/brapi-fixture';
 import { callBrapi, type BrapiHandler } from '$lib/server/test-support/brapi-event';
 import { useTestDb } from '$lib/server/test-support/db-mock';
+import { envModule } from '$lib/server/test-support/env-mock';
 import { stubGitlab } from '$lib/server/test-support/gitlab-stub';
 import {
 	createDmlTestDb,
@@ -23,8 +24,10 @@ import { GET as locationsGET } from './locations/+server';
 import { GET as observationUnitsGET } from './observationunits/+server';
 import { GET as observationsGET } from './observations/+server';
 import { GET as variablesGET } from './variables/+server';
+import { GET as programsGET } from './programs/+server';
 import { GET as serverinfoGET } from './serverinfo/+server';
 import { GET as studiesGET } from './studies/+server';
+import { GET as studyTypesGET } from './studytypes/+server';
 import { GET as trialsGET } from './trials/+server';
 
 vi.mock('$lib/server/db', async () => (await import('$lib/server/test-support/db-mock')).dbModule);
@@ -82,9 +85,17 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 				datasetAuthorships: [{ license: 'CC-BY-4.0' }],
 				additionalInfo: { miappeVersion: '1.1' },
 				externalReferences: [],
-				programDbId: null
+				programName: 'Group'
 			});
 			expect(typeof theTrial.trialDbId).toBe('string');
+			const [theProgram] = await data(programsGET);
+			expect(theTrial.programDbId).toBe(theProgram.programDbId);
+			expect(await data(trialsGET, { programDbId: theProgram.programDbId })).toHaveLength(1);
+		});
+
+		it('has no program when no GitLab group is known for the ARC', async () => {
+			const [theTrial] = await data(trialsGET, {}, REPOS.gamma);
+			expect(theTrial).toMatchObject({ programDbId: null, programName: null });
 		});
 
 		it("lists the trial's contacts with their identity fields", async () => {
@@ -473,6 +484,72 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 		});
 	});
 
+	describe('GET /programs', () => {
+		it("returns the ARC's GitLab group as its one program", async () => {
+			const [theProgram, ...rest] = await data(programsGET);
+			expect(rest).toHaveLength(0);
+			expect(theProgram).toEqual({
+				programDbId: expect.any(String),
+				programName: 'Group',
+				abbreviation: null,
+				commonCropName: null,
+				documentationURL: null,
+				fundingInformation: null,
+				leadPersonDbId: null,
+				leadPersonName: null,
+				objective: null,
+				programType: null,
+				externalReferences: [],
+				additionalInfo: {}
+			});
+		});
+
+		it('gives each ARC of the same group its own program', async () => {
+			const [alpha] = await data(programsGET);
+			const [beta] = await data(programsGET, {}, REPOS.beta);
+			expect(beta.programName).toBe('Group');
+			expect(beta.programDbId).not.toBe(alpha.programDbId);
+			expect(await data(programsGET, {}, REPOS.gamma)).toEqual([]);
+		});
+
+		it('filters by id, name and type', async () => {
+			const [{ programDbId }] = await data(programsGET);
+			expect(await data(programsGET, { programDbId })).toHaveLength(1);
+			expect(await data(programsGET, { programName: 'Group' })).toHaveLength(1);
+			expect(await data(programsGET, { programName: 'Other' })).toHaveLength(0);
+			expect(await data(programsGET, { programType: 'STANDARD' })).toHaveLength(0);
+			expect(await data(programsGET, { programType: 'nonsense' })).toHaveLength(0);
+		});
+	});
+
+	describe('GET /studytypes', () => {
+		it('is empty while no study of the ARC states a type', async () => {
+			const { status, body } = await get(studyTypesGET);
+			expect(status).toBe(200);
+			expect(body.result.data).toEqual([]);
+			expect(body.metadata.pagination.totalCount).toBe(0);
+		});
+
+		it("lists each type the ARC's studies state once, and none of another ARC's", async () => {
+			try {
+				// both of alpha's studies
+				await t.db
+					.update(study)
+					.set({ studyType: 'Yield trial' })
+					.where(eq(study.arcId, ARC_IDS.alpha));
+				await t.db
+					.update(study)
+					.set({ studyType: 'Beta type' })
+					.where(eq(study.arcId, ARC_IDS.beta));
+				const { body } = await get(studyTypesGET);
+				expect(body.result.data).toEqual(['Yield trial']);
+				expect(body.metadata.pagination.totalCount).toBe(1);
+			} finally {
+				await t.db.update(study).set({ studyType: null });
+			}
+		});
+	});
+
 	describe('GET /serverinfo', () => {
 		it('returns the calls this server implements in the single-result envelope', async () => {
 			const { status, body } = await get(serverinfoGET);
@@ -481,15 +558,47 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			for (const call of body.result.calls) {
 				expect(call).toEqual({
 					service: expect.any(String),
-					methods: ['GET'],
+					methods: ['observations', 'observationunits'].includes(call.service)
+						? ['GET', 'POST']
+						: ['GET'],
 					versions: ['2.1'],
 					contentTypes: expect.any(Array)
 				});
 			}
 			const services = body.result.calls.map((c: { service: string }) => c.service);
 			expect(services).toEqual(
-				expect.arrayContaining(['serverinfo', 'trials', 'studies', 'locations', 'observationunits'])
+				expect.arrayContaining([
+					'serverinfo',
+					'programs',
+					'trials',
+					'studies',
+					'studytypes',
+					'locations',
+					'observationunits'
+				])
 			);
+		});
+
+		it('advertises POST for the write endpoints only while write-back is switched on', async () => {
+			const methodsOf = async () =>
+				Object.fromEntries(
+					(await get(serverinfoGET)).body.result.calls.map(
+						(c: { service: string; methods: string[] }) => [c.service, c.methods]
+					)
+				);
+			expect(await methodsOf()).toMatchObject({
+				observations: ['GET', 'POST'],
+				observationunits: ['GET', 'POST'],
+				'observations/{observationDbId}': ['GET']
+			});
+			const writeBack = envModule.config.writeBack;
+			envModule.config.writeBack = undefined;
+			try {
+				const off = await methodsOf();
+				expect(Object.values(off).every((m) => JSON.stringify(m) === '["GET"]')).toBe(true);
+			} finally {
+				envModule.config.writeBack = writeBack;
+			}
 		});
 
 		it('advertises the authentication method in the standard descriptive fields', async () => {
@@ -530,6 +639,8 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			['studies', () => studiesGET, 'studyDbId'],
 			['studies', () => studiesGET, 'trialDbId'],
 			['trials', () => trialsGET, 'trialDbId'],
+			['trials', () => trialsGET, 'programDbId'],
+			['programs', () => programsGET, 'programDbId'],
 			['locations', () => locationsGET, 'locationDbId'],
 			['observationunits', () => observationUnitsGET, 'studyDbId'],
 			['germplasm', () => germplasmGET, 'germplasmDbId']

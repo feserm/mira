@@ -33,8 +33,10 @@ import { GET as observationsGET } from './observations/+server';
 import { GET as observationGET } from './observations/[observationDbId]/+server';
 import { GET as variablesGET } from './variables/+server';
 import { GET as variableGET } from './variables/[observationVariableDbId]/+server';
+import { GET as programsGET } from './programs/+server';
 import { GET as serverinfoGET } from './serverinfo/+server';
 import { GET as studiesGET } from './studies/+server';
+import { GET as studyTypesGET } from './studytypes/+server';
 import { GET as trialsGET } from './trials/+server';
 
 vi.mock('$lib/server/db', async () => (await import('$lib/server/test-support/db-mock')).dbModule);
@@ -51,7 +53,8 @@ const LIST_ENDPOINTS: [string, BrapiHandler, string, string][] = [
 	['observationunits', observationUnitsGET, 'observationUnitDbId', 'observationUnitDbId'],
 	['germplasm', germplasmGET, 'germplasmDbId', 'germplasmDbId'],
 	['observations', observationsGET, 'observationDbId', 'observationDbId'],
-	['variables', variablesGET, 'observationVariableDbId', 'observationVariableDbId']
+	['variables', variablesGET, 'observationVariableDbId', 'observationVariableDbId'],
+	['programs', programsGET, 'programDbId', 'programDbId']
 ];
 
 describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only role)', () => {
@@ -70,7 +73,8 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: contract (real Postgres, DML-only r
 
 	describe.each([
 		...LIST_ENDPOINTS.map(([name, handler]) => [name, handler] as const),
-		['serverinfo', serverinfoGET as BrapiHandler] as const
+		['serverinfo', serverinfoGET as BrapiHandler] as const,
+		['studytypes', studyTypesGET as BrapiHandler] as const
 	])('%s', (_name, handler) => {
 		it('answers 401 without a signed-in user, and exposes no data', async () => {
 			const res = await callBrapi(handler, { repo: REPOS.alpha, locals: anonymousLocals() });

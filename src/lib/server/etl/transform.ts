@@ -1360,9 +1360,34 @@ function resolveObservationUnits(
 	study: IsaStudy,
 	assaySampleRows: Map<string, TableRowLocation>
 ): ObservationUnitRow[] {
-	const units: ObservationUnitRow[] = [];
-	const seenNames = new Set<string>();
+	return studySamples(study).map(({ name, table, row }) => {
+		const assayLocation = assaySampleRows.get(name);
+		return {
+			sourceId: name,
+			getCharacteristic: (accession, nameFallback) =>
+				characteristicsMatching(table, row, accession, nameFallback)[0] ??
+				(assayLocation &&
+					characteristicsMatching(
+						assayLocation.table,
+						assayLocation.row,
+						accession,
+						nameFallback
+					)[0]),
+			getCharacteristics: (accession, nameFallback) => [
+				...characteristicsMatching(table, row, accession, nameFallback),
+				...(assayLocation
+					? characteristicsMatching(assayLocation.table, assayLocation.row, accession, nameFallback)
+					: [])
+			]
+		};
+	});
+}
 
+/** The study's samples (its observation units): every row of its tables where an Input or Output
+ *  column is IOType.Sample, the first row per sample name. */
+function studySamples(study: IsaStudy): ({ name: string } & TableRowLocation)[] {
+	const samples: ({ name: string } & TableRowLocation)[] = [];
+	const seenNames = new Set<string>();
 	for (const table of study.Tables) {
 		for (const column of table.Columns) {
 			if (!column.Header.isInput && !column.Header.isOutput) continue;
@@ -1373,34 +1398,54 @@ function resolveObservationUnits(
 				const name = column.Cells[row]?.GetContent()[0];
 				if (!name || seenNames.has(name)) continue;
 				seenNames.add(name);
-				const assayLocation = assaySampleRows.get(name);
-				units.push({
-					sourceId: name,
-					getCharacteristic: (accession, nameFallback) =>
-						characteristicsMatching(table, row, accession, nameFallback)[0] ??
-						(assayLocation &&
-							characteristicsMatching(
-								assayLocation.table,
-								assayLocation.row,
-								accession,
-								nameFallback
-							)[0]),
-					getCharacteristics: (accession, nameFallback) => [
-						...characteristicsMatching(table, row, accession, nameFallback),
-						...(assayLocation
-							? characteristicsMatching(
-									assayLocation.table,
-									assayLocation.row,
-									accession,
-									nameFallback
-								)
-							: [])
-					]
-				});
+				samples.push({ name, table, row });
 			}
 		}
 	}
-	return units;
+	return samples;
+}
+
+/** The name of one table row's Protocol Type term (ARCtrl allows nothing but a term there). */
+function protocolTypeAt({ table, row }: TableRowLocation): string | undefined {
+	const cell = table.Columns.find((c) => c.Header.isProtocolType)?.Cells[row];
+	return (cell?.isTerm ? cell.AsTerm.NameText.trim() : undefined) || undefined;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Study type
+ *
+ * MIAPPE has no study type, so sssom.tsv has no row for BrAPI's studyType and this is a named
+ * special case. An ISA study does not say what kind of study it is; the assay that defines its
+ * observation units does: the assay row that takes a unit's sample (collectAssaySampleRows), by
+ * that row's Protocol Type, e.g. "plant phenotyping protocol". A study whose units are in no
+ * assay, or in rows without a Protocol Type, has no study type.
+ * ---------------------------------------------------------------------------------------- */
+
+/** The study's type: the Protocol Type of the assay rows of its observation units. When they
+ *  differ, the one most units have (the first seen on a tie), and the report says so. */
+function readStudyType(
+	study: IsaStudy,
+	assaySampleRows: Map<string, TableRowLocation>,
+	warnings: string[]
+): string | undefined {
+	const unitsByType = new Map<string, number>();
+	for (const { name } of studySamples(study)) {
+		const assayLocation = assaySampleRows.get(name);
+		const type = assayLocation && protocolTypeAt(assayLocation);
+		if (type) unitsByType.set(type, (unitsByType.get(type) ?? 0) + 1);
+	}
+	// sort is stable: on a tie the type seen first stays first
+	const ranked = [...unitsByType].sort(([, a], [, b]) => b - a);
+	if (ranked.length === 0) return undefined;
+	const [studyType] = ranked[0];
+	if (ranked.length > 1) {
+		warnings.push(
+			`Study "${study.Identifier}": the assays of its observation units have different protocol ` +
+				`types (${ranked.map(([type, n]) => `"${type}" for ${n}`).join(', ')}); ` +
+				`imported with study type "${studyType}".`
+		);
+	}
+	return studyType;
 }
 
 /** The five ISA characteristics that together make up one MIAPPE `spatialDistribution` slot
@@ -1578,6 +1623,9 @@ export async function transformRoCrate(
 	const studies: NewStudy[] = [];
 	const locations: NewLocation[] = [];
 	const studyLocations: StudyLocationLink[] = [];
+	// Every warning about the ARC's ISA entities, for the import report.
+	const entityWarnings: string[] = [];
+	const assaySampleRows = collectAssaySampleRows(investigation);
 
 	for (const arcStudy of investigation.Studies) {
 		const studyDraft: Partial<NewStudy> = { arcId, studyCode: arcStudy.Identifier };
@@ -1591,6 +1639,8 @@ export async function transformRoCrate(
 		);
 		// Same ISA-identifies-by-accession-when-untitled fallback as the trial's name above.
 		studyDraft.name = studyDraft.name ?? arcStudy.Identifier;
+		const studyType = readStudyType(arcStudy, assaySampleRows, entityWarnings);
+		if (studyType) studyDraft.studyType = studyType;
 		studies.push(studyDraft as NewStudy);
 
 		const locationDraft: Partial<NewLocation> = {};
@@ -1627,7 +1677,6 @@ export async function transformRoCrate(
 	}));
 	// Investigation contacts first, then each study's, in ARC order: "last" means the same here as
 	// it does in the import report.
-	const entityWarnings: string[] = [];
 	const contacts = lastPerSourceId(
 		[...investigationContacts, ...studyContactRows.map(({ contact }) => contact)],
 		'Contact',
@@ -1706,7 +1755,6 @@ export async function transformRoCrate(
 	const observationUnits: NewObservationUnit[] = [];
 	const studyObservationUnits: StudyObservationUnitLink[] = [];
 	const observationUnitGermplasm: ObservationUnitGermplasmLink[] = [];
-	const assaySampleRows = collectAssaySampleRows(investigation);
 	for (const arcStudy of investigation.Studies) {
 		// Walking backward from the *sample's* own name passes through the exact same
 		// plant-growth-protocol row resolveBiologicalMaterials walked from (Input=material,

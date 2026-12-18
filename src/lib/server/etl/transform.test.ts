@@ -1,7 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+	ARC,
+	ArcAssay,
+	ArcTable,
+	CompositeCell,
+	CompositeHeader,
+	IOType
+} from '@nfdi4plants/arctrl';
 import { getCrosswalk, transformRoCrate } from './transform';
 import {
 	arcSpec,
+	buildInvestigation,
 	GREENHOUSE_COMMENTS,
 	POE,
 	QUILL,
@@ -31,6 +40,45 @@ const fetchSpy = vi.fn(async () => {
 const ARC_ID = 7;
 const transform = (spec: ArcSpec = arcSpec(), arcId = ARC_ID) =>
 	transformRoCrate(roCrate(spec), arcId);
+
+/** An assay taking the given samples as Input, with a Protocol Type term (by name, and accession
+ *  when given) unless `protocolType` is undefined. */
+interface AssaySpec {
+	identifier: string;
+	samples: string[];
+	protocolType?: { term: string; accession?: string };
+}
+
+/** The RO-Crate of a spec with assays added, as the ARC's CI would build it. */
+function crateWithAssays(spec: ArcSpec, assays: AssaySpec[]): Record<string, unknown> {
+	const investigation = buildInvestigation(spec);
+	for (const a of assays) {
+		const table = ArcTable.init(a.identifier);
+		table.AddColumn(
+			CompositeHeader.input(IOType.sample()),
+			a.samples.map((sample) => CompositeCell.freeText(sample))
+		);
+		const type = a.protocolType;
+		if (type) {
+			table.AddColumn(
+				CompositeHeader.protocolType(),
+				a.samples.map(() => CompositeCell.createTermFromString(type.term, 'DPBO', type.accession))
+			);
+		}
+		table.AddColumn(
+			CompositeHeader.output(IOType.data()),
+			a.samples.map((sample) =>
+				CompositeCell.createDataFromString(`assays/${a.identifier}/dataset/${sample}.tsv`)
+			)
+		);
+		const assay = ArcAssay.init(a.identifier);
+		assay.AddTable(table);
+		investigation.AddAssay(assay);
+	}
+	return JSON.parse(ARC.fromArcInvestigation(investigation).ToROCrateJsonString(0));
+}
+
+const PHENOTYPING = { term: 'plant phenotyping protocol', accession: 'DPBO:1000250' };
 
 describe('transformRoCrate', () => {
 	beforeAll(() => {
@@ -165,6 +213,61 @@ describe('transformRoCrate', () => {
 				['S2', 'Site X|Example Institute']
 			]);
 			expect(report.warnings).toEqual([]);
+		});
+
+		describe('study type', () => {
+			const studyTypes = async (crate: Record<string, unknown>) => {
+				const { studies, report } = await transformRoCrate(crate, ARC_ID);
+				return { types: studies.map((st) => st.studyType), warnings: report.warnings };
+			};
+
+			it('is the protocol type of the assay that takes the study’s observation units', async () => {
+				const crate = crateWithAssays(arcSpec(), [
+					{ identifier: 'Pheno', samples: ['Plot-1', 'Plot-2'], protocolType: PHENOTYPING }
+				]);
+				// S2 has no observation units, so it has no type
+				expect(await studyTypes(crate)).toEqual({
+					types: ['plant phenotyping protocol', undefined],
+					warnings: []
+				});
+			});
+
+			it('takes the term name when the protocol type has no accession', async () => {
+				const crate = crateWithAssays(arcSpec(), [
+					{ identifier: 'Pheno', samples: ['Plot-1', 'Plot-2'], protocolType: { term: 'Scoring' } }
+				]);
+				expect((await studyTypes(crate)).types[0]).toBe('Scoring');
+			});
+
+			it('is absent without an assay, or when the assay has no protocol type', async () => {
+				expect((await transform()).studies[0]).not.toHaveProperty('studyType');
+				const crate = crateWithAssays(arcSpec(), [
+					{ identifier: 'Pheno', samples: ['Plot-1', 'Plot-2'] }
+				]);
+				expect((await transformRoCrate(crate, ARC_ID)).studies[0]).not.toHaveProperty('studyType');
+			});
+
+			it('takes the type most units have when their assays differ, and reports it', async () => {
+				const spec = arcSpec();
+				spec.studies[0].materials!.push({
+					source: 'Seed-A',
+					genus: 'Zea',
+					species: 'mays',
+					sample: 'Plot-3'
+				});
+				const crate = crateWithAssays(spec, [
+					{ identifier: 'Pheno', samples: ['Plot-1', 'Plot-3'], protocolType: PHENOTYPING },
+					{ identifier: 'Sampling', samples: ['Plot-2'], protocolType: { term: 'sampling' } }
+				]);
+				expect(await studyTypes(crate)).toEqual({
+					types: ['plant phenotyping protocol', undefined],
+					warnings: [
+						'Study "S1": the assays of its observation units have different protocol types ' +
+							'("plant phenotyping protocol" for 2, "sampling" for 1); imported with study type ' +
+							'"plant phenotyping protocol".'
+					]
+				});
+			});
 		});
 
 		it('reports one site described two ways, and imports the last description', async () => {
