@@ -368,7 +368,7 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 
 		// 5. another value for a key the ARC has: that one rejected, the rest written
 		const changed = toArc(EXPORTS[4]);
-		changed[1].value = '2026-12-30'; // plot-r1-c1 Heading, was 2026-12-18
+		changed[1].value = '2026-12-30'; // G01-r1-c1 Heading, was 2026-12-18
 		const extra = { ...changed[0], observationTimeStamp: '2026-12-18T09:00:00+0100' };
 		res = await post([...changed, extra]);
 		expect(res.status).toBe(200);
@@ -402,7 +402,7 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 				kind: 'rejected',
 				count: 1,
 				message: expect.stringMatching(
-					/^Not written \(conflict\): unit "plot-r1-c1", variable "Heading", time "2026-12-17T13:05:52\+0100": the ARC already has/
+					/^Not written \(conflict\): unit "G01-r1-c1", variable "Heading", time "2026-12-17T13:05:52\+0100": the ARC already has/
 				)
 			})
 		]);
@@ -430,13 +430,13 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 	it('names rejected observations by index and reason, and echoes the rest', async () => {
 		const [good] = toArc(EXPORTS[0]);
 		const res = await post([
-			{ ...good, observationUnitDbId: brapiId(99, 'observation_unit', 'plot-r1-c1') },
+			{ ...good, observationUnitDbId: brapiId(99, 'observation_unit', 'G01-r1-c1') },
 			good,
 			'not an observation',
 			{ ...good, observationTimeStamp: 'yesterday' }
 		]);
 		expect(res.status).toBe(200);
-		expect(res.body.result.data.map((o: Posted) => o.observationUnitName)).toEqual(['plot-r1-c1']);
+		expect(res.body.result.data.map((o: Posted) => o.observationUnitName)).toEqual(['G01-r1-c1']);
 		expect(statusOf(res, 'ERROR').map((s) => s.message.split(':')[0])).toEqual([
 			'Observation at index 0 (unknown-unit)',
 			'Observation at index 2 (unknown-unit)',
