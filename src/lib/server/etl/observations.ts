@@ -148,10 +148,13 @@ function contextRole(column: DatamapColumn): ContextRole | undefined {
 
 const NCIT_FLOAT = 'NCIT:C48150';
 const NCIT_INTEGER = 'NCIT:C45255';
+/** NCIT "Date" as the column's data type: the values are dates (as `parseObservationDate` reads
+ *  them). As the column's *term* the same id marks the context date column instead. */
+const NCIT_DATE = 'NCIT:C25164';
 
 export interface ScaleSpec {
 	sourceId: string;
-	kind: 'Numerical' | 'Nominal' | 'Text';
+	kind: 'Numerical' | 'Nominal' | 'Date' | 'Text';
 	units?: string;
 	unitCode?: string;
 	decimalPlaces?: number;
@@ -161,7 +164,8 @@ export interface ScaleSpec {
 }
 
 /** The datamap's unit and data type -> a scale. A unit with ';' in it is a list of categories:
- *  ";tassel" reads "nothing, or tassel" (the empty category is a missing value, not a category). */
+ *  ";tassel" reads "nothing, or tassel" (the empty category is a missing value, not a category).
+ *  The data type NCIT Date makes a Date scale. */
 function scaleFor(column: DatamapColumn): ScaleSpec {
 	const dataType = column.dataType ? compactTerm(column.dataType) : undefined;
 	if (column.unitText?.includes(';')) {
@@ -174,6 +178,15 @@ function scaleFor(column: DatamapColumn): ScaleSpec {
 			kind: 'Nominal',
 			categories,
 			name: categories.join(', ')
+		};
+	}
+	if (dataType === NCIT_DATE) {
+		return {
+			sourceId: `scale:Date::${column.unitText ?? ''}`,
+			kind: 'Date',
+			units: column.unitText,
+			unitCode: column.unitCode,
+			name: column.unitText ?? 'date'
 		};
 	}
 	const numeric = dataType === NCIT_FLOAT || dataType === NCIT_INTEGER;
@@ -194,7 +207,7 @@ const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 export type ValueResult = { value: string } | { missing: true } | { invalid: string };
 
 /** A cell as the reader keeps it: trimmed, a decimal comma made a point, a category in the scale's
- *  own spelling. The write path normalizes posted values with it too, so it writes what it reads. */
+ *  own spelling, a date as written (only checked, so the value stays what the file says). The write path normalizes posted values with it too, so it writes what it reads. */
 export function normalizeValue(raw: string, scale: ScaleSpec): ValueResult {
 	const trimmed = raw.trim();
 	if (MISSING.test(trimmed)) return { missing: true };
@@ -202,6 +215,9 @@ export function normalizeValue(raw: string, scale: ScaleSpec): ValueResult {
 		// Decimal comma, as spreadsheet programs in most of Europe write it.
 		const value = trimmed.replace(/^([+-]?\d+),(\d+)$/, '$1.$2');
 		return NUMBER.test(value) ? { value } : { invalid: 'not a number' };
+	}
+	if (scale.kind === 'Date') {
+		return parseObservationDate(trimmed) ? { value: trimmed } : { invalid: 'not a date' };
 	}
 	if (scale.categories) {
 		const category = scale.categories.find((c) => c.toLowerCase() === trimmed.toLowerCase());

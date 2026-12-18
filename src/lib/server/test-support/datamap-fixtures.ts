@@ -11,8 +11,8 @@ export interface DatamapColumnSpec {
 	/** Term IRI, e.g. 'https://bioregistry.io/TO:0000207'. */
 	term?: string;
 	unitText?: string;
-	/** 'string' | 'integer' | 'float' (NCIT data type terms). */
-	type?: 'string' | 'integer' | 'float';
+	/** 'string' | 'integer' | 'float' | 'date' (NCIT data type terms). */
+	type?: 'string' | 'integer' | 'float' | 'date';
 }
 
 export interface DatamapSpec {
@@ -30,7 +30,8 @@ export interface DatamapSpec {
 const DATA_TYPES = {
 	string: 'https://bioregistry.io/NCIT:C45253',
 	integer: 'https://bioregistry.io/NCIT:C45255',
-	float: 'https://bioregistry.io/NCIT:C48150'
+	float: 'https://bioregistry.io/NCIT:C48150',
+	date: 'https://bioregistry.io/NCIT:C25164'
 };
 
 /** Context columns as the phenosphere ARC describes them. */
