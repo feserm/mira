@@ -10,6 +10,13 @@
  * assays' datamaps is one variable. When only some of those datamaps give it a term, the term is
  * used for all of them and the gap is reported; two different terms make two variables. Variables
  * are never shared with other ARCs (their PUI, when there is one, is what lets a client merge).
+ *
+ * Every variable the datamap describes in a data file that was read is served, measured or not, so
+ * that a client can score an ARC that has its design and traits but no data yet (GridScore imports
+ * the variables, then posts observations of them; the file may hold only its header). It belongs to
+ * the studies whose samples its data file is linked to, and to those of the units it was measured
+ * on. A column whose header does not match the file is no variable (it is reported). A file that
+ * could not be read (missing, unreadable) serves no variables: there is nothing to write to.
  * The datamap has no method, so every variable gets one generic "not described" method.
  *
  * Which observation unit a row belongs to, in order:
@@ -604,7 +611,6 @@ export function buildObservations(
 	}
 
 	const { traits, methods, scales, variables } = buildVariables(arcId, variableColumns, warnings);
-	const scaleById = new Map(scales.map((s) => [s.sourceId!, s]));
 	const specByScaleId = new Map(variableColumns.map((vc) => [vc.scale.sourceId, vc.scale]));
 
 	const observations: ObservationDraft[] = [];
@@ -739,21 +745,34 @@ export function buildObservations(
 		};
 	});
 
-	// Only variables that were measured somewhere are served.
-	const used = new Set(observations.map((o) => o.observationVariableSourceId));
-	const usedVariables = variables.filter((v) => used.has(v.sourceId!));
-	const usedTraits = new Set(usedVariables.map((v) => v.traitSourceId));
-	const usedScales = new Set(usedVariables.map((v) => v.scaleSourceId));
+	// Every variable of a file that was read is served, measured or not (see the top of this file).
+	// One that was not measured belongs to the studies whose samples its data file is linked to.
+	const read = variableColumns.filter((vc) => tables.has(vc.file.path));
+	const served = new Set(read.map((vc) => vc.variableSourceId!));
+	for (const vc of read) {
+		for (const link of vc.file.samples) {
+			const unit = units.get(link.sampleName);
+			if (!unit) continue;
+			studyVariables.set(`${unit.studySourceId}|${vc.variableSourceId}`, {
+				studySourceId: unit.studySourceId,
+				observationVariableSourceId: vc.variableSourceId!
+			});
+		}
+	}
+
+	const servedVariables = variables.filter((v) => served.has(v.sourceId!));
+	const servedTraits = new Set(servedVariables.map((v) => v.traitSourceId));
+	const servedScales = new Set(servedVariables.map((v) => v.scaleSourceId));
 
 	return {
-		traits: traits.filter((t) => usedTraits.has(t.sourceId!)),
-		methods: usedVariables.length ? methods : [],
-		scales: [...scaleById.values()].filter((s) => usedScales.has(s.sourceId!)),
-		observationVariables: usedVariables,
+		traits: traits.filter((t) => servedTraits.has(t.sourceId!)),
+		methods: servedVariables.length ? methods : [],
+		scales: scales.filter((s) => servedScales.has(s.sourceId!)),
+		observationVariables: servedVariables,
 		observations,
 		studyObservationVariables: [...studyVariables.values()],
 		report: {
-			variables: usedVariables.length,
+			variables: servedVariables.length,
 			observations: observations.length,
 			dataFiles: [...reports.values()],
 			warnings

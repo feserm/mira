@@ -438,6 +438,26 @@ request log and two metrics. Choices beyond the bullets:
 5. **Workbooks are written through ARCtrl, and what is outside the ARC model is lost.** Formatting,
    extra sheets, comments and the like are not part of an ARC; MIRA neither checks for them nor
    refuses to write (W6, ADR open question 6).
+6. **Every variable the datamap describes in a readable data file is served, measured or not**
+   (agreed 2026-12-18). Before, only variables with at least one observation were, so an ARC set up
+   for scoring (design and traits, no data yet) served no variables, and GridScore could neither
+   import nor post any. An unmeasured variable belongs to the studies whose samples its file is
+   linked to. A file that cannot be read (missing, unreadable) still serves nothing
+   (`etl/observations.ts`).
+
+## Backlog
+
+- **Writing to a data file that does not exist yet.** Today MIRA writes only to a data file that
+  already exists in the repository with at least its header row (the datamap's column headers are
+  checked against it), has a date column, and is the output of an assay table with a
+  `Sample Name` input; a missing file serves no variables and takes no rows. So to prepare an ARC
+  for scoring, its owner has to commit a data file holding nothing but a header, and link every plot
+  to it in the assay. That is awkward to explain to biologists, who think of the datamap (which
+  traits, which units) as the plan and of the file as the data. Possible direction: when the datamap
+  describes a file that is not in the repository, serve its variables, and create the file on the
+  first write from the datamap (headers in `col=` order, delimiter from the file name or the
+  datamap's format); still open is which assay table and protocol the new rows go to when nothing
+  links the file yet. Found preparing the GridScore test ARC for W10 (2026-12-18).
 
 ## Out of scope
 

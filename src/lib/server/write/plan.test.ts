@@ -50,7 +50,7 @@ const STUDY = 'trial-2020';
 const SCORES = dataPath('scoring', 'scores.txt');
 
 /** One study whose plots are the units GridScore posts, one assay with one data file holding a
- *  historical row (so the variables are served, as they must be for GridScore to know them). */
+ *  historical row (an observation already in the ARC, for the repeat and conflict cases). */
 function trialWorld(plots: string[]): World {
 	return {
 		studies: [{ identifier: STUDY, samples: plots }],

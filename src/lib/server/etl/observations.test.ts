@@ -244,6 +244,53 @@ describe('transformRoCrate: observations from the datamap', () => {
 		]);
 	});
 
+	it('serves the variables of a data file that holds only its header, in the study of the linked samples', async () => {
+		const { crate, dataFiles } = crateWith(
+			[material('P-1'), material('P-2')],
+			[
+				{
+					columns: [DATE_COLUMN, PLANT_HEIGHT_COLUMN, TASSEL, SAMPLE_COLUMN],
+					rows: [],
+					samples: [{ name: 'P-1' }, { name: 'P-2' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+
+		expect(r.observations).toEqual([]);
+		expect(r.observationVariables.map((v) => v.observationVariableName).sort()).toEqual([
+			'Plant_Height',
+			'Tassel'
+		]);
+		expect(r.traits).toHaveLength(2);
+		expect(r.scales).toHaveLength(2);
+		expect(r.methods).toHaveLength(1);
+		expect(r.studyObservationVariables).toEqual([
+			{ studySourceId: 'S1', observationVariableSourceId: r.observationVariables[0].sourceId },
+			{ studySourceId: 'S1', observationVariableSourceId: r.observationVariables[1].sourceId }
+		]);
+		expect(r.report.variables).toBe(2);
+	});
+
+	it('serves a variable no row has a value for, next to the measured ones', async () => {
+		const { crate, dataFiles } = crateWith(
+			[material('P-1')],
+			[
+				{
+					columns: [DATE_COLUMN, PLANT_HEIGHT_COLUMN, TASSEL, SAMPLE_COLUMN],
+					rows: [['27.04.16', '11', '', 'P-1']],
+					samples: [{ name: 'P-1' }]
+				}
+			]
+		);
+		const r = await transformRoCrate(crate, 7, dataFiles);
+		expect(r.observations).toHaveLength(1);
+		expect(r.observationVariables.map((v) => v.observationVariableName).sort()).toEqual([
+			'Plant_Height',
+			'Tassel'
+		]);
+	});
+
 	it('takes the row selector of the RO-Crate over the sample-name column', async () => {
 		const { crate, dataFiles } = crateWith(
 			[material('P-1'), material('P-2')],
