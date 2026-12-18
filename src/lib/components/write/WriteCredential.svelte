@@ -104,6 +104,31 @@
 			</div>
 		{/if}
 
+		{#if panel.writeReport.length}
+			<details class="mt-2 text-sm">
+				<summary class="cursor-pointer">
+					Write report: {panel.writeReport.length}
+					{panel.writeReport.length === 1 ? 'entry' : 'entries'}
+				</summary>
+				<p class="mt-1 text-xs text-base-content/50">
+					What clients posted that MIRA did not write, and where it chose between several data
+					files. The same entry from a later export is counted, not repeated.
+				</p>
+				<ul class="mt-1 list-disc pl-5">
+					{#each panel.writeReport as entry (`${entry.kind}:${entry.message}`)}
+						<li class={entry.kind.endsWith('rejected') ? 'text-error' : ''}>
+							{entry.message}
+							<span class="text-xs text-base-content/50">
+								({formatDate(entry.lastAt)}{#if entry.count > 1}, {entry.count} times since {formatDate(
+										entry.firstAt
+									)}{/if})
+							</span>
+						</li>
+					{/each}
+				</ul>
+			</details>
+		{/if}
+
 		{#if panel.canManage}
 			<form
 				method="POST"

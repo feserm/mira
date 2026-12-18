@@ -42,7 +42,7 @@ From the spikes and captures (details in the ADR's Context):
 | W5  | `POST /observationunits` (resolve only)        | W3         | small  | done  |
 | W6  | Batch planner (pure: what to append where)     | W1         | large  | done  |
 | W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | done  |
-| W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open  |
+| W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | done  |
 | W9  | Re-import after the ARC's CI                   | W7         | medium | open  |
 | W10 | End-to-end acceptance, docs, release           | all        | medium | open  |
 
@@ -354,6 +354,48 @@ beyond the bullets:
   log values or the token.
 - A replay test with the anonymized A12 export sequence (first export, an unchanged re-export with
   no commit, new observations, a correction) against the stub.
+
+Done: the `POST` in `observations/+server.ts`, the reply in `write/observations-reply.ts` (pure), the write report in
+`write/report.ts` (column `ro_crate_staging.write_report`, migration `0015`), and the batch's outcome on `locals.write` for the
+request log and two metrics. Choices beyond the bullets:
+
+- **Status codes** (ADR section 5, nothing written in any of them, every one in the BrAPI envelope): readiness `not-ready` and
+  `WriteRefused` are **403** with the fix in the message (`... Fix: ...`); `BatchRejected` is **422** (the body is well formed, the
+  ARC cannot take it: a variable no file can take, an unreadable data file or workbook, a blocked LFS file); an ARC with no
+  `raw_ro_crate` or no observation units is **409** (the ARC's state, not the request, is wrong; the writer's own "not imported"
+  cannot be reached, as `resolveReadableArc` already needs the staging row); `WriteConflict` `stale` is **409**, `busy` **503**;
+  `GitlabUnavailable` and readiness `unavailable` are **503**. Every 503 carries `Retry-After: 30`. Anything else is a 500 in the
+  envelope saying a retry is safe (the planner finds rows already written). Messages that passed through a GitLab call have the
+  credential's value replaced before they reach the client or the log, though GitLab is not expected to echo it.
+- The unknown-ARC 404 of `resolveReadableArc` is now in the BrAPI envelope too (`brapiError`), for every BrAPI handler; its
+  `message` is unchanged, so an unknown and an unreadable ARC still answer byte for byte the same.
+- **The reply** echoes every observation written or already present, in the posted order, as the posted object (W5 style:
+  `additionalInfo: {}` and `externalReferences: []` when not sent) with `observationDbId`, `observationUnitName`,
+  `observationVariableName` and `studyDbId` (the unit's) swapped in. BrAPI's `Observation` has no study name. The value and
+  GridScore's `germplasmDbId`/`germplasmName` stay as sent, although the file gets the reader's normalized value. `metadata.status`
+  starts with one INFO entry (counts, the commit or "no commit", and that the observations appear in GETs after the next import,
+  to be started on the ARC page until W9), then an ERROR per rejected observation (`Observation at index N (reason): ...`), and
+  WARN entries for tie-breaks, planner warnings, files blocked by this commit, LFS files that could not be checked after it, and
+  a credential that expires within 30 days. An empty array is a 200 with no commit.
+- **`uploadedBy`:** the token's user's name (its id if the name is empty) and the distinct `uploadedBy` strings of the body. Items
+  that are not objects and fields that are not text read as missing, so the planner rejects them row by row.
+- **`import_report` is not touched** (decided here, ADR section 5 and decision 3 named it): Transform rewrites it on every import,
+  and these entries are about writes. They go into their own column, `write_report`, which imports leave alone: row-level
+  rejections, structural rejections (`batch-rejected`), tie-breaks and planner warnings. Each entry names the unit and variable by
+  name and the posted timestamp, never a posted value or the uploader. GridScore re-sends everything, so an entry is keyed by kind
+  and message, and a repeat moves `lastAt` and `count`; the newest 50 are kept. The ARC page's write-back panel lists them in a
+  collapsed "Write report". There is no way to clear it yet; entries age out.
+- **Logging and metrics** go through the existing request path: the handler leaves `locals.write` (outcome `committed`, `nothing`,
+  `rejected`, `refused`, `conflict`, `unavailable` or `error`, and the counts posted/created/exists/rejected, the commit), and
+  `observeRequest` adds it to the request line (`writeOutcome`, `writeCreated`, ...) and counts `mira_write_batches_total{outcome}`
+  and `mira_write_observations_total{outcome}` (the existing `outcome` label name, so the label vocabulary does not grow). The
+  `request_logs` row stays the ordinary one (route pattern, method, status, time): no column was added. A batch counts from a
+  valid array on; auth failures and a body that is too large or no array are only request lines.
+- Tests: `observations/post.test.ts` (the A12 replay with every returned `observationDbId` checked against a Transform of the
+  repository, the auth cases, every structural failure with no commit, the body limits, the credential in no answer and no log
+  line); the "busy" case shortens the lock wait by mocking `lockArcWrite`. `arc-access.test.ts` lists the new `POST` and accepts the
+  readiness 403 (with its fix) as getting past the access check. `report.test.ts` and `observability.test.ts` cover the merge and
+  the request line.
 
 ### W9. Re-import after the ARC's CI
 

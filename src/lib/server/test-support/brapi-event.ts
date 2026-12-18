@@ -2,11 +2,14 @@
  *  see. All "who is the caller" knowledge lives in `authenticatedLocals()`: when the user is
  *  established differently (bearer token, API token), change that one function, not every test. */
 import { isHttpError } from '@sveltejs/kit';
+import type { WriteSummary } from '$lib/types/write-back';
 
 export type Locals = {
 	user?: { id: string; email: string; name: string; role?: string | null };
 	session?: unknown;
 	authMethod?: 'session' | 'token';
+	/** set by `POST /observations` for the request log */
+	write?: WriteSummary;
 };
 
 /** The caller of an authenticated request. */

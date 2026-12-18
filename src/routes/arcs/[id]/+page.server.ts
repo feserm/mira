@@ -1,7 +1,11 @@
 import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { roCrateStaging, type WriteBlockedFile } from '$lib/server/db/schema';
+import {
+	roCrateStaging,
+	type WriteBlockedFile,
+	type WriteReportEntry
+} from '$lib/server/db/schema';
 import { config } from '$lib/server/env';
 import { getArc } from '$lib/server/plantdatahub';
 import { getAccessToken } from '$lib/server/plantdatahub-token';
@@ -34,7 +38,7 @@ function looksLikeMaintainer(arc: GitlabProjectDetail): boolean {
 async function writeBackPanel(
 	arcId: number,
 	arc: GitlabProjectDetail,
-	staging: { writeBlockedFiles: WriteBlockedFile[] } | undefined
+	staging: { writeBlockedFiles: WriteBlockedFile[]; writeReport: WriteReportEntry[] } | undefined
 ): Promise<WriteBackPanel> {
 	const imported = Boolean(staging);
 	const panel: WriteBackPanel = {
@@ -51,7 +55,8 @@ async function writeBackPanel(
 		blockedFiles: (staging?.writeBlockedFiles ?? []).map((file) => ({
 			...file,
 			fix: blockedFileFix(file.path)
-		}))
+		})),
+		writeReport: staging?.writeReport ?? []
 	};
 	if (!panel.enabled || !imported) return panel;
 	const readiness = await checkWriteReadiness(arcId);

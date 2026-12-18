@@ -2,7 +2,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { randomUUID } from 'node:crypto';
 import { enqueueRequestLog } from '$lib/server/db/request-logs';
 import { errorMessage, logger } from '$lib/server/log';
-import { httpDuration, httpRequests } from '$lib/server/metrics';
+import { httpDuration, httpRequests, writeBatches, writeObservations } from '$lib/server/metrics';
 
 /** What a request is called when SvelteKit matched no route (`event.route.id` is null). One fixed
  *  value for all of them, so a scanner probing random paths cannot create series or log rows. */
@@ -61,6 +61,14 @@ export function observeRequest(event: Event): RequestObservation {
 			httpRequests.inc({ method, route, status_class: statusClass });
 			httpDuration.observe({ method, route, status_class: statusClass }, durationMs / 1000);
 
+			// POST /observations (W8): the batch's outcome and counts, never what was posted.
+			const write = event.locals.write;
+			if (write) {
+				writeBatches.inc({ outcome: write.outcome });
+				for (const outcome of ['created', 'exists', 'rejected'] as const)
+					if (write[outcome]) writeObservations.inc({ outcome }, write[outcome]);
+			}
+
 			const level = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
 			logger[level]('request', {
 				requestId,
@@ -69,7 +77,15 @@ export function observeRequest(event: Event): RequestObservation {
 				status,
 				durationMs,
 				authMethod: event.locals.authMethod,
-				userId: event.locals.user?.id
+				userId: event.locals.user?.id,
+				...(write && {
+					writeOutcome: write.outcome,
+					writePosted: write.posted,
+					writeCreated: write.created,
+					writeExists: write.exists,
+					writeRejected: write.rejected,
+					writeCommit: write.commit
+				})
 			});
 
 			if (options.brapi) {
