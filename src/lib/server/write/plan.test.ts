@@ -27,7 +27,6 @@ import {
 import a12 from '$lib/server/test-support/fixtures/gridscore/a12-exports.json';
 import b2 from '$lib/server/test-support/fixtures/gridscore/b2-export.json';
 import { readAssayWorkbook } from './assay-workbook';
-import { toPostedObservation } from './observations-reply';
 import { BatchRejected, planBatch, type PlanResult, type PostedObservation } from './plan';
 
 /* --- the GridScore trial ------------------------------------------------------------------- */
@@ -82,10 +81,12 @@ type Posted = {
 };
 
 /** GridScore's body with the mock's IDs replaced by this ARC's (the unit id is the plot name), read
- *  as the route reads it (`traitMType: 'single'` becomes `single`). */
+ *  as the route reads it (`toPostedObservation`: `traitMType: 'single'` becomes `single`). That module
+ *  is not imported here: it loads the server configuration, which a unit test does not have. */
 const toArc = (r: TransformResult, body: Posted[]): PostedObservation[] =>
 	body.map((o) => ({
-		...toPostedObservation(o),
+		...o,
+		single: o.additionalInfo?.traitMType === 'single',
 		observationUnitDbId: unitDbId(o.observationUnitDbId),
 		observationVariableDbId: variableDbId(r, variableName(o.observationVariableDbId as TraitId)),
 		studyDbId: studyDbId(STUDY)
