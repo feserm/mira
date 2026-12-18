@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAX_ENTRIES, mergeWriteReport } from './report';
+
+// report.ts imports $lib/server/db, which connects from the validated env at import time; CI has
+// no .env, and mergeWriteReport is pure.
+vi.mock('$lib/server/db', async () => (await import('$lib/server/test-support/db-mock')).dbModule);
 
 const at = (day: number) => new Date(Date.UTC(2026, 11, day));
 
