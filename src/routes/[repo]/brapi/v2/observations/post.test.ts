@@ -303,7 +303,8 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 			}
 		};
 
-		// 1. first export: one commit, everything created
+		// 1. first export: one commit, everything created. GridScore's traits hold one value per unit
+		//    (`traitMType: 'single'`), so G01-r1-c1's four values from 2019 are replaced.
 		const first = toArc(EXPORTS[0]);
 		let res = await post(first);
 		expect(res.status).toBe(200);
@@ -312,12 +313,16 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 			posted: 5,
 			created: 5,
 			exists: 0,
-			rejected: 0
+			rejected: 0,
+			replaced: 4
 		});
 		expect(commitsBy()).toBe(1);
 		expect(statusOf(res, 'ERROR')).toEqual([]);
 		expect(statusOf(res, 'INFO')[0].message).toMatch(
-			/^5 observations written, 0 already in the ARC, 0 rejected\. Written to the ARC in commit [0-9a-f]{8}\. .*appear in GET \/observations after MIRA has imported the ARC again, which it does by itself/
+			/^5 observations written, 0 already in the ARC, 0 rejected, 4 earlier values replaced \(variables that hold one value per unit\)\. Written to the ARC in commit [0-9a-f]{8}\. .*appear in GET \/observations after MIRA has imported the ARC again, which it does by itself/
+		);
+		expect(repo.commits().at(-1)!.message).toMatch(
+			/^Add 5 observations through MIRA write-back, replacing 4\n\n- [^\n]+: 2 rows \(rows 3-4\)\n- [^\n]+: 4 cells emptied in row 2\n/
 		);
 		// the worker waits for the ARC's CI after the commit, then re-imports (W9)
 		const waits = () =>
@@ -348,7 +353,12 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 		// 2. the same export unchanged: no commit, all present, the same ids
 		res = await post(toArc(EXPORTS[1]));
 		expect(res.status).toBe(200);
-		expect(res.locals.write).toMatchObject({ outcome: 'nothing', created: 0, exists: 5 });
+		expect(res.locals.write).toMatchObject({
+			outcome: 'nothing',
+			created: 0,
+			exists: 5,
+			replaced: 0
+		});
 		expect(commitsBy()).toBe(1);
 		expect(statusOf(res, 'INFO')[0].message).toMatch(
 			/0 observations written, 5 already.*no commit/
@@ -366,20 +376,32 @@ describe.skipIf(!hasTestDb)('POST /observations (real Postgres, stubbed PLANTdat
 		const lastCommit = repo.commits().at(-1)!;
 		expect(lastCommit.message).toMatch(/^Add 1 observation through MIRA write-back/);
 
-		// 4. a correction (new timestamp, the old one no longer sent): appended
+		// 4. a correction (new timestamp, the old one no longer sent): the new value replaces the old
 		res = await post(toArc(EXPORTS[4]));
-		expect(res.locals.write).toMatchObject({ outcome: 'committed', created: 1, exists: 5 });
+		expect(res.locals.write).toMatchObject({
+			outcome: 'committed',
+			created: 1,
+			exists: 5,
+			replaced: 1
+		});
 		expect(commitsBy()).toBe(3);
 		expectStableIds(res);
 		await expectServedIds(res);
 		const served = await servedIds();
-		const maturity = toArc([EXPORTS[3][4], EXPORTS[4][4]]).map(keyOf);
-		expect(maturity.every((k) => served.has(k))).toBe(true); // both values stay
+		const [before, after] = toArc([EXPORTS[3][4], EXPORTS[4][4]]).map(keyOf);
+		expect([served.has(before), served.has(after)]).toEqual([false, true]);
+		expect(repo.commits().at(-1)!.message).toMatch(
+			/^Add 1 observation through MIRA write-back, replacing 1\n[^]*\nReplaced by a later value \(the variable holds one value per unit\):\n- G03-r4-c3, Maturity: "2026-12-17" \(/
+		);
 
 		// 5. another value for a key the ARC has: that one rejected, the rest written
 		const changed = toArc(EXPORTS[4]);
 		changed[1].value = '2026-12-30'; // G01-r1-c1 Heading, was 2026-12-18
-		const extra = { ...changed[0], observationTimeStamp: '2026-12-18T09:00:00+0100' };
+		const extra = {
+			...changed[0],
+			observationUnitDbId: unitDbId('plot-extra'),
+			observationTimeStamp: '2026-12-18T09:00:00+0100'
+		};
 		res = await post([...changed, extra]);
 		expect(res.status).toBe(200);
 		expect(res.locals.write).toMatchObject({

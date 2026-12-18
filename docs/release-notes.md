@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.5.0 (2026-12-18)
+
+### Upgrading
+
+No migration, no new setting, nothing needs to stop. The first GridScore export to an ARC after upgrading may empty cells: for traits that allow no repeats, it replaces older values of the same plot and trait, including corrections already stored twice.
+
+### Changed
+
+**A correction made in GridScore now replaces the old value in the ARC.** GridScore marks every exported observation with `additionalInfo.traitMType`: `single` for a trait that allows no repeats. For those, `POST /observations` empties the cell of every other value of that unit and variable in the same commit and appends the new one; the rows stay, so no `row=N` selector moves, and every other byte of the data file is kept. The commit message lists each replaced value, and git keeps it in its history. A value older than one the ARC already has is rejected (`outdated`), so a device with stale data cannot undo a correction. Without the flag (other clients, or traits with repeats) values are appended as before ([ADR 0007](adr/0007-write-back-observations.md) section 12, [write-back-api.md](write-back-api.md) section 3.2). An ARC that already holds a value and its correction loses the old one on the next export from GridScore.
+
 ## 0.4.1 (2026-12-18)
 
 ### Upgrading

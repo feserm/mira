@@ -26,7 +26,11 @@
  *      rejected; the datamap has no numeric ranges to check).
  *   5. The key `(unit, variable, instant)` against the ARC and the batch so far: the same value is a
  *      no-op, another value a conflict (ADR section 2).
- *   6. Routing (ADR section 4): the data files with a column for the variable that can be written
+ *   6. A variable that holds **one value** per unit (`single`, GridScore's `traitMType`, ADR 0007
+ *      section 12): the posted value replaces every other value of that unit and variable in the
+ *      ARC, whose cells are emptied. A posted value older than one the ARC or the batch already has
+ *      for that unit and variable is rejected (`outdated`) instead.
+ *   7. Routing (ADR section 4): the data files with a column for the variable that can be written
  *      (readable, a date column, an assay table with a `Sample Name` input referencing the file);
  *      among them the files already linked to samples of the unit's study, if any; then the last
  *      assay in investigation order. Every choice between several files is reported.
@@ -37,6 +41,10 @@
  * (the column is added, empty for old rows, when it is missing). The rest of that row is copied from
  * the table's last row for the file (protocol, parameters, components), except characteristics,
  * factors and comments, which describe a particular sample and are left empty.
+ *
+ * Replaced values: their cells are emptied in place (`clearCells`), every other byte of the file
+ * stays, and the row stays, so that no `row=N` selector moves. Its assay-table row is left too: a row
+ * with no value is read as no observation.
  *
  * Errors: a row-level problem rejects that observation only (outcome `rejected`). A problem that
  * makes the batch unsafe to write (a data file that could not be read, so repeats cannot be ruled
@@ -62,7 +70,7 @@ import {
 	type ScaleSpec,
 	type StagedDataFile
 } from '$lib/server/etl/observations';
-import { detectDelimiter, readTable } from '$lib/server/etl/tabular';
+import { detectDelimiter, parseDelimitedRecords, readTable } from '$lib/server/etl/tabular';
 import { readAssayWorkbook, writeAssayWorkbook } from './assay-workbook';
 
 /** One observation as a client posts it (the fields the planner uses). */
@@ -73,6 +81,8 @@ export interface PostedObservation {
 	value?: string | null;
 	observationTimeStamp?: string | null;
 	collector?: string | null;
+	/** The variable holds one value per unit: this one replaces the others (ADR 0007 section 12). */
+	single?: boolean;
 }
 
 /** An observation unit of the ARC: its sourceId (the sample name) and its study's sourceId. */
@@ -106,7 +116,8 @@ export type RejectReason =
 	| 'unknown-variable'
 	| 'invalid-timestamp'
 	| 'invalid-value'
-	| 'conflict';
+	| 'conflict'
+	| 'outdated';
 
 export type ObservationOutcome =
 	| {
@@ -127,10 +138,24 @@ export type ObservationOutcome =
 
 export interface DataFileChange {
 	path: string;
-	/** The whole new content: the old bytes, unchanged, and the appended rows. */
+	/** The whole new content: the old bytes, the emptied cells, and the appended rows. */
 	content: Uint8Array;
 	/** The appended rows, by record number (the header is record 1). */
 	rows: { row: number; sample: string; timestamp: string; collector?: string }[];
+	/** The values replaced by this plan, emptied in place: record number and 1-based column. */
+	cleared: { row: number; col: number }[];
+}
+
+/** A value of the ARC that a posted one replaces (ADR 0007 section 12). */
+export interface ReplacedValue {
+	unit: string;
+	/** The variable's name. */
+	variable: string;
+	value: string;
+	/** As the reader parsed it; undefined for a row without a readable date. */
+	instant?: Date;
+	path: string;
+	row: number;
 }
 
 export interface AssayChange {
@@ -152,6 +177,8 @@ export interface TieBreak {
 export interface PlanReport {
 	tieBreaks: TieBreak[];
 	warnings: string[];
+	/** The values of the ARC that this plan replaces. */
+	replaced: ReplacedValue[];
 }
 
 export type PlanResult =
@@ -380,6 +407,62 @@ function appendDataRows(
 	return result;
 }
 
+/**
+ * The file with the given cells emptied: the bytes of each cell (its quotes too) are removed, every
+ * other byte stays. Records keep their numbers, so no `row=N` selector moves; a record that would be
+ * left blank (and so dropped by the reader, renumbering the ones after it) refuses the batch.
+ */
+function clearCells(
+	path: string,
+	content: Uint8Array,
+	cells: { row: number; col: number }[]
+): Uint8Array {
+	const { text, isUtf8 } = decodeText(content);
+	const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+	const lead = text.length - body.length;
+	// The decoder drops a UTF-8 byte order mark; it is still in the bytes.
+	const bom = isUtf8 && content[0] === 0xef && content[1] === 0xbb && content[2] === 0xbf ? 3 : 0;
+	const encoder = new TextEncoder();
+	const byteAt = (i: number) =>
+		bom + (isUtf8 ? encoder.encode(text.slice(0, lead + i)).length : lead + i);
+
+	const records = parseDelimitedRecords(body, detectDelimiter(body));
+	const expected = records.map((r) => [...r.cells]);
+	const spans: [number, number][] = [];
+	for (const { row, col } of cells) {
+		const span = records[row - 1]?.spans[col - 1];
+		if (!span) throw new Error(`${path}: row ${row} has no column ${col} to empty`);
+		expected[row - 1][col - 1] = '';
+		if (span[1] > span[0]) spans.push(span);
+	}
+	spans.sort((a, b) => a[0] - b[0]);
+
+	const parts: Uint8Array[] = [];
+	let from = 0;
+	for (const [start, end] of spans) {
+		parts.push(content.subarray(from, byteAt(start)));
+		from = byteAt(end);
+	}
+	parts.push(content.subarray(from));
+	const result = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+	let at = 0;
+	for (const part of parts) {
+		result.set(part, at);
+		at += part.length;
+	}
+
+	const table = readTable(result);
+	if (table.length !== records.length) {
+		throw new BatchRejected(
+			`${path}: replacing a value would leave a row with no cells, which would renumber the rows after it`
+		);
+	}
+	if (JSON.stringify(table) !== JSON.stringify(expected)) {
+		throw new Error(`${path}: the emptied cells do not read back as intended`);
+	}
+	return result;
+}
+
 /* --- the plan ------------------------------------------------------------------------------- */
 
 interface Column {
@@ -393,7 +476,7 @@ const trimmed = (value: string | null | undefined) =>
 
 export async function planBatch(input: PlanInput): Promise<PlanResult> {
 	const { arcId } = input;
-	const report: PlanReport = { tieBreaks: [], warnings: [] };
+	const report: PlanReport = { tieBreaks: [], warnings: [], replaced: [] };
 
 	const assays: ArcAssay[] = [];
 	for (const file of input.assays) {
@@ -462,6 +545,26 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 		);
 	}
 
+	// Every value of the ARC by unit and variable, for the variables that hold one (ADR section 12).
+	const pairOf = (unit: string, variable: string) => `${unit}\u0000${variable}`;
+	const valuesOfPair = new Map<
+		string,
+		{ value: string; instant?: Date; path: string; row: number }[]
+	>();
+	for (const o of read.observations) {
+		const info = o.additionalInfo as { sourceFile: string; sourceRow: number };
+		const pair = pairOf(o.observationUnitSourceId, o.observationVariableSourceId);
+		const list = valuesOfPair.get(pair) ?? [];
+		list.push({
+			value: o.value ?? '',
+			instant: o.observationTimestamp ?? undefined,
+			path: info.sourceFile,
+			row: info.sourceRow
+		});
+		valuesOfPair.set(pair, list);
+	}
+	const layoutByPath = new Map(read.layouts.map((l) => [l.path, l]));
+
 	// Which files can take new rows, and which studies' samples each is linked to.
 	const owners = findOwners(assays, report.warnings);
 	const studiesOf = new Map(
@@ -517,6 +620,44 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 		return chosen;
 	};
 
+	// The latest valid time posted for each unit and variable that holds one value: it wins.
+	const valid = (o: PostedObservation) => {
+		const unit = unitsById.get(trimmed(o.observationUnitDbId));
+		const variable = variablesById.get(trimmed(o.observationVariableDbId));
+		const timestamp = trimmed(o.observationTimeStamp);
+		const instant = timestamp ? parseObservationDate(timestamp) : undefined;
+		if (!unit || !variable || !instant) return undefined;
+		const value = normalizeValue(o.value ?? '', columnsByVariable.get(variable)![0].scale);
+		return 'value' in value ? { pair: pairOf(unit.sourceId, variable), instant } : undefined;
+	};
+	const latestPosted = new Map<string, number>();
+	for (const o of input.observations) {
+		const v = o.single ? valid(o) : undefined;
+		if (!v) continue;
+		latestPosted.set(v.pair, Math.max(latestPosted.get(v.pair) ?? -Infinity, v.instant.getTime()));
+	}
+
+	// The ARC's cells this plan empties, by file: record number -> columns.
+	const clears = new Map<string, Map<number, Set<number>>>();
+	const replacedSeen = new Set<string>();
+	const replaceOthers = (unit: string, variable: string, instant: Date) => {
+		for (const v of valuesOfPair.get(pairOf(unit, variable)) ?? []) {
+			if (v.instant?.getTime() === instant.getTime()) continue;
+			const seenKey = `${v.path}\u0000${v.row}\u0000${variable}`;
+			if (replacedSeen.has(seenKey)) continue;
+			replacedSeen.add(seenKey);
+			report.replaced.push({ unit, variable: variableName.get(variable) ?? variable, ...v });
+			const rows = clears.get(v.path) ?? new Map<number, Set<number>>();
+			clears.set(v.path, rows);
+			const cols = rows.get(v.row) ?? new Set<number>();
+			rows.set(v.row, cols);
+			// Every column of the file for this variable: the reader keeps the first of several.
+			for (const c of layoutByPath.get(v.path)!.variables) {
+				if (c.variableSourceId === variable) cols.add(c.col);
+			}
+		}
+	};
+
 	const outcomes: ObservationOutcome[] = [];
 	const inBatch = new Map<string, { value: string; index: number }>();
 	const newRows = new Map<string, Map<string, NewRow>>(); // path -> group key -> row
@@ -555,6 +696,25 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 		}
 		const value = normalized.value;
 
+		if (o.single) {
+			const pair = pairOf(unit.sourceId, variable);
+			if (instant.getTime() < latestPosted.get(pair)!) {
+				return reject(
+					'outdated',
+					'the batch has a later value for this unit and variable, which holds one value'
+				);
+			}
+			const newer = (valuesOfPair.get(pair) ?? []).find(
+				(v) => v.instant && v.instant.getTime() > instant.getTime()
+			);
+			if (newer) {
+				return reject(
+					'outdated',
+					`the ARC already has a later value ("${newer.value}", ${newer.path}, row ${newer.row}) for this unit and variable, which holds one value`
+				);
+			}
+		}
+
 		const key = keyOf(unit.sourceId, variable, instant);
 		const known = existing.get(key);
 		if (known) {
@@ -564,6 +724,7 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 					`the ARC already has the value "${known.value}" for this unit, variable and time (${known.path}, row ${known.row})`
 				);
 			}
+			if (o.single) replaceOthers(unit.sourceId, variable, instant);
 			outcomes[index] = {
 				status: 'exists',
 				observationDbId: brapiId(arcId, 'observation', known.sourceId),
@@ -585,6 +746,7 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 			return;
 		}
 		inBatch.set(key, { value, index });
+		if (o.single) replaceOthers(unit.sourceId, variable, instant);
 
 		const column = route(variable, unit.studySourceId);
 		const path = column.layout.path;
@@ -610,14 +772,18 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 		});
 	});
 
-	if (pending.length === 0) return { kind: 'nothing-to-do', outcomes, report };
+	if (pending.length === 0 && clears.size === 0) return { kind: 'nothing-to-do', outcomes, report };
 
-	const layoutByPath = new Map(read.layouts.map((l) => [l.path, l]));
 	const dataFiles: DataFileChange[] = [];
 	const changedAssays = new Map<ArcAssay, { addedRows: number; addedPerformerColumn: boolean }>();
-	for (const [path, groups] of newRows) {
-		const rows = [...groups.values()];
-		const content = appendDataRows(path, staged.get(path)!.content!, layoutByPath.get(path)!, rows);
+	for (const path of new Set([...clears.keys(), ...newRows.keys()])) {
+		const cleared = [...(clears.get(path) ?? [])]
+			.flatMap(([row, cols]) => [...cols].map((col) => ({ row, col })))
+			.sort((a, b) => a.row - b.row || a.col - b.col);
+		let content = staged.get(path)!.content!;
+		if (cleared.length) content = clearCells(path, content, cleared);
+		const rows = [...(newRows.get(path)?.values() ?? [])];
+		if (rows.length) content = appendDataRows(path, content, layoutByPath.get(path)!, rows);
 		dataFiles.push({
 			path,
 			content,
@@ -626,8 +792,10 @@ export async function planBatch(input: PlanInput): Promise<PlanResult> {
 				sample: r.sample,
 				timestamp: r.timestamp,
 				...(r.collector ? { collector: r.collector } : {})
-			}))
+			})),
+			cleared
 		});
+		if (!rows.length) continue;
 		const owner = owners.get(path)!;
 		const added = appendAssayRows(
 			owner,

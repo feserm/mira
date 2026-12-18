@@ -568,19 +568,47 @@ const trailerValue = (value: string) => value.replace(CONTROL, ' ').trim().slice
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** At most this many replaced values are listed one by one in the commit message. */
+const MAX_REPLACED_LINES = 50;
+
 /** The commit message: a summary, what changed where, and the trailers (ADR 0007 section 1). */
 export function commitMessage(plan: WritePlan, uploadedBy: CommitBatchInput['uploadedBy']): string {
 	const created = plan.outcomes.filter((o) => o.status === 'created').length;
-	const lines = [`Add ${plural(created, 'observation')} through MIRA write-back`, ''];
+	const replaced = plan.report.replaced;
+	const summary = created
+		? `Add ${plural(created, 'observation')} through MIRA write-back${replaced.length ? `, replacing ${replaced.length}` : ''}`
+		: `Replace ${plural(replaced.length, 'observation')} through MIRA write-back`;
+	const lines = [summary, ''];
 	for (const file of plan.dataFiles) {
 		const rows = file.rows.map((r) => r.row);
-		const span = rows.length === 1 ? `row ${rows[0]}` : `rows ${rows[0]}-${rows[rows.length - 1]}`;
-		lines.push(`- ${file.path}: ${plural(rows.length, 'row')} (${span})`);
+		if (rows.length) {
+			const span =
+				rows.length === 1 ? `row ${rows[0]}` : `rows ${rows[0]}-${rows[rows.length - 1]}`;
+			lines.push(`- ${file.path}: ${plural(rows.length, 'row')} (${span})`);
+		}
+		const emptied = [...new Set(file.cleared.map((c) => c.row))];
+		if (emptied.length) {
+			lines.push(
+				`- ${file.path}: ${plural(file.cleared.length, 'cell')} emptied in ${emptied.length === 1 ? 'row' : 'rows'} ${emptied.join(', ')}`
+			);
+		}
 	}
 	for (const assay of plan.assays) {
 		lines.push(
 			`- ${assay.path}: ${plural(assay.addedRows, 'row')}${assay.addedPerformerColumn ? ' and a Performer column' : ''}`
 		);
+	}
+	if (replaced.length) {
+		lines.push('', 'Replaced by a later value (the variable holds one value per unit):');
+		for (const r of replaced.slice(0, MAX_REPLACED_LINES)) {
+			const when = r.instant ? r.instant.toISOString() : 'no date';
+			lines.push(
+				`- ${trailerValue(r.unit)}, ${trailerValue(r.variable)}: ${JSON.stringify(trailerValue(r.value))} (${when}; ${r.path}, row ${r.row})`
+			);
+		}
+		if (replaced.length > MAX_REPLACED_LINES) {
+			lines.push(`- and ${replaced.length - MAX_REPLACED_LINES} more`);
+		}
 	}
 	lines.push('');
 	const owner = trailerValue(uploadedBy.tokenOwner);
@@ -832,7 +860,8 @@ async function writeLocked(input: CommitBatchInput): Promise<CommitBatchResult> 
 			commit: posted.commit,
 			attempts: attempt,
 			data_files: plan.dataFiles.length,
-			rows: plan.dataFiles.reduce((n, f) => n + f.rows.length, 0)
+			rows: plan.dataFiles.reduce((n, f) => n + f.rows.length, 0),
+			replaced: plan.report.replaced.length
 		});
 		return {
 			kind: 'committed',

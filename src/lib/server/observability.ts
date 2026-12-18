@@ -65,7 +65,7 @@ export function observeRequest(event: Event): RequestObservation {
 			const write = event.locals.write;
 			if (write) {
 				writeBatches.inc({ outcome: write.outcome });
-				for (const outcome of ['created', 'exists', 'rejected'] as const)
+				for (const outcome of ['created', 'exists', 'rejected', 'replaced'] as const)
 					if (write[outcome]) writeObservations.inc({ outcome }, write[outcome]);
 			}
 
@@ -84,6 +84,7 @@ export function observeRequest(event: Event): RequestObservation {
 					writeCreated: write.created,
 					writeExists: write.exists,
 					writeRejected: write.rejected,
+					writeReplaced: write.replaced,
 					writeCommit: write.commit
 				})
 			});

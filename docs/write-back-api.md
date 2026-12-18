@@ -85,24 +85,26 @@ for its own requests gets the same reply, one second later.
 
 **Request:** an array of observations. MIRA reads these fields; strings, or numbers where noted:
 
-| Field                     | Use                                                                                                                                          |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `observationUnitDbId`     | required: a unit of this ARC, as `POST` or `GET /observationunits` gave it                                                                   |
-| `observationVariableDbId` | required: a variable of this ARC that is a column of one of its data files (`GET /variables`)                                                |
-| `observationTimeStamp`    | required: ISO 8601, a date or a datetime. An offset with or without a colon (`+0100`, `+01:00`); a datetime without an offset is read as UTC |
-| `value`                   | required, a string or a number. Checked against the variable's scale (section 3.3)                                                           |
-| `studyDbId`               | optional; when sent, it must be the unit's study                                                                                             |
-| `collector`               | optional; written to the ARC as the `Performer` of the row, and served back as `collector`                                                   |
-| `uploadedBy`              | optional; goes into the commit message (`Uploaded-By: <value> (client)`), not into the data                                                  |
+| Field                       | Use                                                                                                                                          |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `observationUnitDbId`       | required: a unit of this ARC, as `POST` or `GET /observationunits` gave it                                                                   |
+| `observationVariableDbId`   | required: a variable of this ARC that is a column of one of its data files (`GET /variables`)                                                |
+| `observationTimeStamp`      | required: ISO 8601, a date or a datetime. An offset with or without a colon (`+0100`, `+01:00`); a datetime without an offset is read as UTC |
+| `value`                     | required, a string or a number. Checked against the variable's scale (section 3.3)                                                           |
+| `studyDbId`                 | optional; when sent, it must be the unit's study                                                                                             |
+| `collector`                 | optional; written to the ARC as the `Performer` of the row, and served back as `collector`                                                   |
+| `uploadedBy`                | optional; goes into the commit message (`Uploaded-By: <value> (client)`), not into the data                                                  |
+| `additionalInfo.traitMType` | optional, GridScore's: `single` means the variable holds one value per unit, and this value replaces the others (section 3.2)                |
 
-Everything else (`germplasmDbId`, `germplasmName`, `additionalInfo`, ...) is echoed in the reply but not
-stored.
+Everything else (`germplasmDbId`, `germplasmName`, the rest of `additionalInfo`, ...) is echoed in the reply
+but not stored.
 
-### 3.1 One commit, append only
+### 3.1 One commit
 
 Everything new in the batch goes into the ARC as **one git commit** on its default branch, made by the ARC's
-service account (`MIRA[bot]`). Observations are appended as new rows of a data file; nothing in the ARC is
-ever edited or deleted. MIRA does not touch its database on a write (section 3.4).
+service account (`MIRA[bot]`). Observations are appended as new rows of a data file. The one edit to what is
+already there: the cell of a value that a `single` observation replaces is emptied (section 3.2); no row is
+ever deleted or moved. MIRA does not touch its database on a write (section 3.4).
 
 ### 3.2 Idempotency
 
@@ -117,7 +119,12 @@ against the ARC's data files as they are in git at that moment, not against MIRA
   once.
 - **A batch with nothing new** makes no commit and no CI run. Re-sending a whole trial on every export, as
   GridScore does, is cheap and safe.
-- **A correction** is a new observation with a new timestamp. Both values then stay in the ARC and are served.
+- **A correction** is a new observation with a new timestamp. With `additionalInfo.traitMType: "single"`
+  (GridScore, for a trait that allows no repeats) it **replaces** every other value of that unit and variable:
+  their cells are emptied in the same commit, the rows stay. A value older than one the ARC or the batch
+  already has for that unit and variable is rejected (`outdated`): the later time wins. Without the flag, or
+  with `"multi"`, both values stay in the ARC and are served. The commit message lists every replaced value,
+  and git keeps them in its history.
 
 Values are compared after normalization (the same normalization the import applies).
 
@@ -140,14 +147,15 @@ the ARC in commit <sha>.` or `Nothing new to write: no commit was made.`), and w
    (section 3.4).
 2. One `ERROR` per rejected observation: `Observation at index N (<reason>): <message>. Not written.`
 
-   | `<reason>`          | `<message>`                                                                                                                                 |
-   | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `unknown-unit`      | observationUnitDbId is not a unit of this ARC                                                                                               |
-   | `study-mismatch`    | the unit does not belong to studyDbId                                                                                                       |
-   | `unknown-variable`  | observationVariableDbId is not a column of any datamap of this ARC                                                                          |
-   | `invalid-timestamp` | observationTimeStamp is missing or not an ISO 8601 date or datetime                                                                         |
-   | `invalid-value`     | the value is empty / not a number / not a date / not one of the scale categories                                                            |
-   | `conflict`          | the ARC already has the value "…" for this unit, variable and time (…) / the batch has another value ("…") for this unit, variable and time |
+   | `<reason>`          | `<message>`                                                                                                                                                                          |
+   | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | `unknown-unit`      | observationUnitDbId is not a unit of this ARC                                                                                                                                        |
+   | `study-mismatch`    | the unit does not belong to studyDbId                                                                                                                                                |
+   | `unknown-variable`  | observationVariableDbId is not a column of any datamap of this ARC                                                                                                                   |
+   | `invalid-timestamp` | observationTimeStamp is missing or not an ISO 8601 date or datetime                                                                                                                  |
+   | `invalid-value`     | the value is empty / not a number / not a date / not one of the scale categories                                                                                                     |
+   | `conflict`          | the ARC already has the value "…" for this unit, variable and time (…) / the batch has another value ("…") for this unit, variable and time                                          |
+   | `outdated`          | the ARC already has a later value ("…", file, row) for this unit and variable, which holds one value / the batch has a later value for this unit and variable, which holds one value |
 
    A rejected observation is not in `data`. The rest of the batch is written.
 
@@ -210,9 +218,11 @@ What MIRA's choices rest on (captures against a mock server, 2026-12-17, ADR 000
   (section 2). It is a race all the same: a much larger trial may need a longer delay. Its "force plot
   creation" choice, which posts every plot and would avoid the `GET`, is hidden again by the same error
   handler that shows it.
-- Every export re-sends every observation. A correction comes as a new observation with a new timestamp.
+- Every export re-sends every observation. A correction comes as a new observation with a new timestamp, and
+  the old value is no longer sent. Every observation carries `additionalInfo.traitMType`: `single` for a
+  trait that allows no repeats, `multi` for one that does (section 3.2).
 - Timestamps are local time with an offset without a colon, to the second (`2026-12-17T11:36:12+0100`).
 - A 224-plot trial is about 1,100 observations and 350 KB per request.
 
-Not tested yet: what GridScore does when it re-imports a trial in which a trait that allows no repeats has two
-values (ADR 0007, open question 4).
+GridScore never reads observations back: a trial it imports from MIRA arrives without values
+(`spikes/gridscore-mock/gridscore-capture-P4.md`).
