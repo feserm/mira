@@ -146,6 +146,10 @@ writeBack:
   # Lets ARC Maintainers store a write credential on the ARC page (WRITE_BACK_ENABLED). Needs
   # secrets.writeCredentialKey.
   enabled: false
+  # How long POST /observationunits holds its answer back, in ms (WRITE_RESOLVE_DELAY_MS, 0 to 10000). A
+  # workaround for GridScore, whose export reads its GET /observationunits without waiting for it: holding
+  # the POST back lets that GET finish first (docs/write-back-api.md section 4). 0 answers at once.
+  resolveDelayMs: 1000
 
 # --- Migrations ----------------------------------------------------------------------------------
 migration:

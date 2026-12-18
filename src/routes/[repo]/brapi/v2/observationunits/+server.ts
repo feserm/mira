@@ -28,6 +28,7 @@ import {
 import { authenticateBrapi, brapiError } from '$lib/server/brapi/auth';
 import { readJsonBody } from '$lib/server/brapi/body';
 import { postedStudyIds, resolveUnits } from '$lib/server/write/resolve-units';
+import { config } from '$lib/server/env';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async (event) => {
@@ -184,5 +185,10 @@ export const POST: RequestHandler = async (event) => {
 	);
 	const body = brapiListResponse(data, 0, Math.max(data.length, 1), data.length);
 	body.metadata.status = status;
+	// GridScore workaround (WRITE_RESOLVE_DELAY_MS, env-schema.ts): its export starts GET /observationunits
+	// just before this POST and only reads the GET's result once this answer is in, without waiting for
+	// it. Holding the answer back lets the GET finish first. A race, not a guarantee.
+	if (config.writeResolveDelayMs > 0)
+		await new Promise((resolve) => setTimeout(resolve, config.writeResolveDelayMs));
 	return brapiJson(body);
 };

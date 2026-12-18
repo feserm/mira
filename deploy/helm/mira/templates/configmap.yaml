@@ -19,6 +19,7 @@ data:
   HSTS_MAX_AGE: {{ .Values.security.hsts.maxAge | int | quote }}
   BRAPI_CORS_ORIGINS: {{ required "security.cors.brapiOrigins is required (an origin list, or none)" .Values.security.cors.brapiOrigins | quote }}
   WRITE_BACK_ENABLED: {{ .Values.writeBack.enabled | toString | quote }}
+  WRITE_RESOLVE_DELAY_MS: {{ .Values.writeBack.resolveDelayMs | int | toString | quote }}
   BODY_SIZE_LIMIT: {{ required "config.bodySizeLimit is required" .Values.config.bodySizeLimit | quote }}
   SHUTDOWN_TIMEOUT: {{ .Values.config.shutdownTimeout | quote }}
   {{- with .Values.config.db.poolMax }}

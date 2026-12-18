@@ -42,6 +42,12 @@ export interface ServerConfig {
 	 *  per-ARC GitLab write credentials (`arc_write_credential`), never `BETTER_AUTH_SECRET` (rotating
 	 *  that signs everyone out, and must not also wipe every ARC's write access; docs/secret-rotation.md). */
 	writeBack?: { credentialKey: string };
+	/** How long `POST /observationunits` holds its answer back (`WRITE_RESOLVE_DELAY_MS`, 0 to 10000, default
+	 *  1000). A workaround for GridScore: its export reads the `GET /observationunits` it started just
+	 *  before the POST without waiting for it, so a GET slower than the POST leaves the unscored plots
+	 *  without an id and the export fails ("BrAPI endpoint is missing observation unit for plot in row …").
+	 *  0 answers at once. Remove once GridScore waits for its GET (docs/write-back-api.md). */
+	writeResolveDelayMs: number;
 	/** Matomo instance that counts page views (`MATOMO_URL`, `MATOMO_SITE_ID`; src/lib/page-views.ts). Unset: none. */
 	matomo?: { url: string; siteId: string };
 	/** The proxies in front of the app. Also read by adapter-node (`XFF_DEPTH`), which this app never asks
@@ -82,6 +88,10 @@ const SSL_MODES: readonly DbSsl[] = ['require', 'allow', 'prefer', 'verify-full'
 const CSP_MODES: readonly CspMode[] = ['enforce', 'report-only', 'off'];
 /** GridScore (ADR 0007 section 10), the one browser client write-back is built for. */
 export const DEFAULT_BRAPI_CORS_ORIGINS = ['https://gridscore.hutton.ac.uk'];
+/** GridScore's GET took 50 to 95 ms against the POST's 20 ms for a 224-plot trial (2026-12-18); 1 s leaves
+ *  room for much larger trials. The cap keeps a typo from holding requests for minutes. */
+const DEFAULT_WRITE_RESOLVE_DELAY_MS = 1000;
+const MAX_WRITE_RESOLVE_DELAY_MS = 10_000;
 // 180 days. Long enough to matter, short enough that a TLS mistake does not lock people out for a year.
 const DEFAULT_HSTS_MAX_AGE = 15_552_000;
 
@@ -262,6 +272,12 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 		errors.push('WRITE_BACK_ENABLED must be true or false');
 	}
 
+	let writeResolveDelayMs = integer('WRITE_RESOLVE_DELAY_MS', 0) ?? DEFAULT_WRITE_RESOLVE_DELAY_MS;
+	if (writeResolveDelayMs > MAX_WRITE_RESOLVE_DELAY_MS) {
+		errors.push(`WRITE_RESOLVE_DELAY_MS must be at most ${MAX_WRITE_RESOLVE_DELAY_MS}`);
+		writeResolveDelayMs = DEFAULT_WRITE_RESOLVE_DELAY_MS;
+	}
+
 	const leaseSeconds = integer('ETL_LEASE_SECONDS', 10) ?? 60;
 
 	return {
@@ -282,6 +298,7 @@ export function validateEnv(raw: RawEnv): EnvValidation {
 			security: { cspMode, hstsMaxAgeSeconds },
 			brapiCorsOrigins,
 			writeBack,
+			writeResolveDelayMs,
 			matomo: matomoUrl && matomoSiteId ? { url: matomoUrl, siteId: matomoSiteId } : undefined,
 			proxy: { xffDepth },
 			http: { headersTimeoutSeconds, totalTimeoutSeconds },

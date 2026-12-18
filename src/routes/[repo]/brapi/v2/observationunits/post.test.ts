@@ -16,6 +16,7 @@ import {
 	type BrapiResult
 } from '$lib/server/test-support/brapi-event';
 import { useTestDb } from '$lib/server/test-support/db-mock';
+import { envModule } from '$lib/server/test-support/env-mock';
 import {
 	createDmlTestDb,
 	hasTestDb,
@@ -329,6 +330,31 @@ describe.skipIf(!hasTestDb)('POST /observationunits (real Postgres, stubbed PLAN
 		const res = await post(big);
 		expect(res.status).toBe(413);
 		expect(res.body.metadata.status[0]).toMatchObject({ messageType: 'ERROR' });
+	});
+
+	describe('WRITE_RESOLVE_DELAY_MS (GridScore workaround)', () => {
+		afterEach(() => {
+			envModule.config.writeResolveDelayMs = 0;
+		});
+
+		it('holds the answer back by the configured time, and answers the same', async () => {
+			const units = inStudy(A12[0], studyIds.grid);
+			const quick = await post(units);
+			envModule.config.writeResolveDelayMs = 300;
+			const started = performance.now();
+			const held = await post(units);
+			expect(performance.now() - started).toBeGreaterThanOrEqual(290); // timer granularity
+			expect(held.status).toBe(200);
+			expect(held.body).toEqual(quick.body);
+		});
+
+		it('does not hold back a refusal', async () => {
+			envModule.config.writeResolveDelayMs = 5000;
+			const started = performance.now();
+			const res = await post(inStudy(A12[0], studyIds.grid), { token: reader });
+			expect(res.status).toBe(403);
+			expect(performance.now() - started).toBeLessThan(2000);
+		});
 	});
 
 	it('refuses a read-only token with 403, before reading the body or asking PLANTdataHUB', async () => {
