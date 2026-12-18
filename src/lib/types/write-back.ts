@@ -20,4 +20,6 @@ export interface WriteBackPanel {
 	warning: string | null;
 	branch: string | null;
 	expiresInDays: number | null;
+	/** Data files MIRA stopped writing to because a commit left them outside Git LFS (W7). */
+	blockedFiles: { path: string; commit: string; reason: string; at: string; fix: string }[];
 }

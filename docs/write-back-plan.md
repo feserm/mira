@@ -41,7 +41,7 @@ From the spikes and captures (details in the ADR's Context):
 | W4  | Write credential per ARC, and readiness check  | W3         | large  | done  |
 | W5  | `POST /observationunits` (resolve only)        | W3         | small  | done  |
 | W6  | Batch planner (pure: what to append where)     | W1         | large  | done  |
-| W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | open  |
+| W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | done  |
 | W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | open  |
 | W9  | Re-import after the ARC's CI                   | W7         | medium | open  |
 | W10 | End-to-end acceptance, docs, release           | all        | medium | open  |
@@ -286,6 +286,59 @@ Built as `src/lib/server/write/plan.ts` (`planBatch`), with these choices beyond
 - Tests against the GitLab stub: plain file, LFS file, object already present (no upload offered),
   stale head, protected branch 403, upload succeeds but commit fails (harmless orphan, retry
   reuses it).
+
+Spike (2026-12-17, PLANTdataHUB 19.6.1-ee, scratch ARC `feser/gridscore`, project 3657, with its own project service
+account; **one commit**, `b5c9f0db`, which appends one empty line to `assays/field_trial/dataset/df.csv`: the reader drops
+blank lines, so it adds no data; settings unchanged):
+
+- **LFS batch API:** `POST <project web url>.git/info/lfs/objects/batch`, Basic auth with the bot's username and token. The
+  token's scope `api` is enough (no `write_repository`). The `upload` action's `href` is
+  `<project web url>.git/gitlab-lfs/objects/<oid>/<size>` and its headers are `Authorization: Basic ...`,
+  `Content-Type: application/octet-stream` and `Transfer-Encoding: chunked`; Node's fetch refuses the last one outright, so it is
+  dropped. The `PUT` answers 200 with an empty body. **`verify` is not offered.** Asked again, a stored object gets no actions.
+- **Upload host:** PLANTdataHUB itself, so no egress beyond it for the upload (ADR open question 2).
+- **The pointer stays a pointer:** after an `update` action with the pointer text, the file read without `lfs=true` is exactly that
+  pointer; with `lfs=true` it is the new content (sha256 and size as in the pointer).
+- **Stale `last_commit_id`:** `400 {"message":"The file has changed since you started editing it: <path>"}`, not a 403. The check is per
+  file (the file's last commit), not on the branch head. A protected-branch refusal was not provoked (that needs a settings change);
+  GitLab's text for it is `403 You are not allowed to push into this branch`.
+- **`lfs=true` redirects** with `302` to `s3.bwsfs.uni-freiburg.de` (pre-signed, `X-Amz-Expires=600`). On Node 24, fetch drops
+  `Authorization` on that cross-origin redirect (so Extract, which sends `Authorization: Bearer` and follows redirects, never sends the
+  token there: confirmed) but **forwards `PRIVATE-TOKEN`**: no code may use that header. The web and worker pods need egress to that host
+  (`docs/network-policy.md` section 6).
+- The raw file endpoint returns `X-Gitlab-Last-Commit-Id` (and `X-Gitlab-Size`, `X-Gitlab-Content-Sha256`), so one read gives a file and its
+  `last_commit_id`. The commit's author defaults to the bot (`MIRA[bot]`, `<bot username>@noreply.git.nfdi4plants.org`). The commit
+  started a pipeline; `GET /repository/commits/:sha` showed its `last_pipeline` (`source: push`, `success` after 23 s). Whether the
+  `POST` answer carries it was not recorded (ADR open question 1, W9).
+
+Done: `src/lib/server/write/gitlab.ts` (`commitBatch`), the stub's repository (`test-support/gitlab-repo-stub.ts`, behind
+`stubGitlab(...).repo(...)`), column `ro_crate_staging.write_blocked_files` (migration `0014`) and its list on the ARC page. Choices
+beyond the bullets:
+
+- **The lock:** `lockArcWrite` in `etl/queue.ts`, a transaction-scoped advisory lock like `lockArc` but in its own namespace
+  (`0x4d57`), so a write and a Load of the same ARC do not wait for each other (a commit touches no BrAPI table); two writes do, across
+  pods, for at most 60 s (`WRITE_LOCK_WAIT_MS`, then `WriteConflict('busy')`). In one process, writes to one ARC queue in memory first,
+  so a queue holds one pool connection, not one each.
+- **What is read:** the assay workbooks the stored crate's investigation lists (`hasPart` of the root dataset, in that order: the
+  investigation order the planner needs), and the data files of the datamap linked by the workbooks as they are now; all at the head
+  commit, not the branch name, so every file comes from the same commit. A workbook missing at the head is skipped; a missing data file
+  goes to the planner as unreadable and rejects the batch.
+- **LFS read:** the writer follows the `lfs=true` redirect itself (`redirect: 'manual'`), sends the token only to the PLANTdataHUB origin,
+  refuses a plain-HTTP storage URL, and checks the object against the pointer (sha256, size). An object missing from storage, or GitLab
+  answering with the pointer, makes the file unreadable for the planner.
+- **LFS upload:** the action's headers as given, without `Transfer-Encoding`, and without `Authorization` should an action ever point
+  off PLANTdataHUB. The batch endpoint is built from the project's `web_url`, which must be on the PLANTdataHUB origin.
+- **The commit:** non-LFS files go as base64 (workbooks are binary, and a data file need not be UTF-8), LFS files as the pointer text.
+  Author `MIRA[bot]`, e-mail `<bot username>@noreply.<PLANTdataHUB host>` (what GitLab sets by default, made explicit). Message: a
+  summary line, one line per changed file with its row numbers, then `Uploaded-By: <owner> (MIRA token)`, one
+  `Uploaded-By: <value> (client)` per distinct `uploadedBy`, and `Via: MIRA <package.json version>`. No `[skip ci]`.
+- **Errors:** `BatchRejected` (planner, a blocked file, an unimported ARC), `WriteRefused` (401/403/404 from GitLab with the service
+  account, with the fix; W8 answers 403), `WriteConflict` (`stale` twice or `busy`; W8 answers 409 or 503), `GitlabUnavailable`
+  (timeouts, 429, 5xx). A 5xx on the commit itself is ambiguous (the commit may exist); a retry is safe because the planner finds the rows.
+- **After the commit,** every LFS file is read back as stored at the new commit. One that is not the pointer sent goes into
+  `write_blocked_files` (path, commit, reason, time); the ARC page's write-back panel lists it with the fix (store it in LFS again), and
+  a later batch that would write to it is rejected. The writer lifts the block itself when it next reads the file as a pointer. A check
+  that could not be made is returned as `unchecked` and logged, not blocked.
 
 ### W8. `POST /observations`
 

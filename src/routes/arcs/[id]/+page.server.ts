@@ -1,7 +1,7 @@
 import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { roCrateStaging } from '$lib/server/db/schema';
+import { roCrateStaging, type WriteBlockedFile } from '$lib/server/db/schema';
 import { config } from '$lib/server/env';
 import { getArc } from '$lib/server/plantdatahub';
 import { getAccessToken } from '$lib/server/plantdatahub-token';
@@ -17,6 +17,7 @@ import {
 	storeWriteCredential
 } from '$lib/server/write/credential';
 import { ACCESS_LEVEL, GitlabUnavailable, userIsMaintainer } from '$lib/server/write/gitlab-checks';
+import { blockedFileFix } from '$lib/server/write/gitlab';
 import { Secret } from '$lib/server/write/secret';
 import type { GitlabProjectDetail } from '$lib/types/gitlab';
 import type { WriteBackPanel } from '$lib/types/write-back';
@@ -33,8 +34,9 @@ function looksLikeMaintainer(arc: GitlabProjectDetail): boolean {
 async function writeBackPanel(
 	arcId: number,
 	arc: GitlabProjectDetail,
-	imported: boolean
+	staging: { writeBlockedFiles: WriteBlockedFile[] } | undefined
 ): Promise<WriteBackPanel> {
+	const imported = Boolean(staging);
 	const panel: WriteBackPanel = {
 		enabled: Boolean(config.writeBack),
 		imported,
@@ -45,7 +47,11 @@ async function writeBackPanel(
 		fix: null,
 		warning: null,
 		branch: null,
-		expiresInDays: null
+		expiresInDays: null,
+		blockedFiles: (staging?.writeBlockedFiles ?? []).map((file) => ({
+			...file,
+			fix: blockedFileFix(file.path)
+		}))
 	};
 	if (!panel.enabled || !imported) return panel;
 	const readiness = await checkWriteReadiness(arcId);
@@ -84,7 +90,7 @@ export const load: PageServerLoad = async (event) => {
 		.then(() => arc.path)
 		.catch(() => null);
 
-	const writeBack = await writeBackPanel(arcId, arc, Boolean(staging));
+	const writeBack = await writeBackPanel(arcId, arc, staging);
 
 	return { arc, staging: staging ?? null, brapiRepo, job: toJobView(job), writeBack };
 };

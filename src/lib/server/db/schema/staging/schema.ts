@@ -14,6 +14,16 @@ import type { ImportReport } from '$lib/types/etl';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
+/** A data file write-back stopped writing to, and why. */
+export interface WriteBlockedFile {
+	path: string;
+	/** the commit after which the file was found stored outside LFS */
+	commit: string;
+	reason: string;
+	/** ISO timestamp */
+	at: string;
+}
+
 export const etlStepStatus = pgEnum('etl_step_status', ['pending', 'success', 'failed']);
 
 export const roCrateStaging = pgTable(
@@ -44,6 +54,13 @@ export const roCrateStaging = pgTable(
 
 		// What Transform did with the ARC's data files: rows it could not place, curation problems.
 		importReport: jsonb('import_report').$type<ImportReport>(),
+
+		// Data files MIRA no longer writes to: after a write-back commit the file was not a Git LFS pointer
+		// any more (docs/write-back-plan.md W7). Lifted by the writer once the file is LFS again.
+		writeBlockedFiles: jsonb('write_blocked_files')
+			.$type<WriteBlockedFile[]>()
+			.notNull()
+			.default([]),
 
 		createdAt: timestamp('created_at').defaultNow().notNull(),
 		updatedAt: timestamp('updated_at')

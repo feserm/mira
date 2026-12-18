@@ -131,7 +131,17 @@ update and a backup with the ingress policy on were **not run**.
   connection to a host the policy does not allow must fail, and one to Postgres must work.
 - The egress paths actually work with the real addresses: login (OIDC discovery and token exchange), the ARC list, an import (Extract, Transform,
   Load), the access check, the refresh in the worker. **Extract follows redirects**: if PLANTdataHUB answers a package download with a redirect to
-  object storage on another host, that host needs egress too (`https` mode shows it, `cidr` mode would fail the import). Not known.
+  object storage on another host, that host needs egress too (`https` mode shows it, `cidr` mode would fail the import). Not known for the
+  package download; **known for Git LFS data files** (below).
+- **Git LFS object storage (measured 2026-12-17, W7 spike, read-only for this part).** Reading an LFS data file with `lfs=true` answers `302` to a
+  pre-signed URL on **`s3.bwsfs.uni-freiburg.de`** (bucket `arcgit-prod-lfs`), not on PLANTdataHUB. Two pod kinds follow that redirect: the
+  **worker** (Extract downloads every data file, and ARC data files usually are LFS files) and the **web** pod (write-back reads the current
+  content of an LFS file before appending to it, `write/gitlab.ts`). Neither the `cidr` nor the `cilium` mode lets them reach it: in those modes Extract cannot download an LFS data file (the connection fails), and write-back cannot read one, so it accepts no batch for that ARC. Add the host through
+  `extraEgress` (its addresses, TCP 443) for the web and worker pods; in `cilium` mode a `toFQDNs` rule for it would be the cleaner way, which
+  the chart does not render today. The token never goes to that host: Extract relies on fetch dropping `Authorization` on a cross-origin
+  redirect (checked on Node 24), the writer follows the redirect itself and sends no credentials off PLANTdataHUB.
+  The **upload** of a new LFS object does not need it: the batch API's `upload` action points back at PLANTdataHUB
+  (`<project>.git/gitlab-lfs/objects/<oid>/<size>`), which stores the object itself (ADR 0007 open question 2).
 - NCBI: the crop-name lookup with and without `egress.ncbi.cidrs`.
 - The ingress controller's namespace and its pod labels, so that the site stays reachable; the scrape from the Prometheus namespace.
 - Kubelet probes and rolling updates with the policies on (no failed requests during a rollout, the PDB still works).

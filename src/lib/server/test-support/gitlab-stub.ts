@@ -8,6 +8,7 @@
  *  `public` projects (404 otherwise); a bearer token GitLab does not know is a 401; a known token sees
  *  `public` and `internal` projects and `private` ones it is a member of (404 otherwise). */
 import { vi } from 'vitest';
+import { createRepo, webUrlOf, type RepoStub } from './gitlab-repo-stub';
 
 export type Visibility = 'public' | 'internal' | 'private';
 
@@ -47,6 +48,16 @@ export interface GitlabStub {
 	setBranch(projectId: number, branch: { name: string; pushLevel: 0 | 30 | 40 }): void;
 	/** Every call to the API outside the project endpoint, oldest first: path and token. */
 	apiCalls(): { path: string; token: string | undefined }[];
+
+	// --- the repository (W7) ---
+	/** Gives the project a git repository with these files in one first commit (`lfs`: the paths stored
+	 *  as Git LFS pointers) and the LFS endpoints; see gitlab-repo-stub.ts. The branch head answered by
+	 *  `GET .../branches/:name` is then the repository's. */
+	repo(
+		projectId: number,
+		files: Record<string, string | Uint8Array>,
+		opts?: { lfs?: string[] }
+	): RepoStub;
 }
 
 export interface GitlabStubOptions {
@@ -80,6 +91,15 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 	const memberLevels = new Map<string, number>();
 	const branches = new Map<number, { name: string; pushLevel: 0 | 30 | 40 }>();
 	const apiCalls: { path: string; token: string | undefined }[] = [];
+	const repos = new Map<number, ReturnType<typeof createRepo>>();
+	const repoContext = {
+		base,
+		userOf: (token: string | undefined) =>
+			token !== undefined && tokens.has(token) ? users.get(token) : undefined,
+		levelOf: (projectId: number, token: string | undefined) => levelOf(projectId, token),
+		branchOf: (projectId: number) =>
+			branches.get(projectId) ?? { name: 'main', pushLevel: 40 as const }
+	};
 	const levelOf = (projectId: number, token: string | undefined) => {
 		const user = token === undefined ? undefined : users.get(token);
 		return user ? (memberLevels.get(`${projectId}:${user.id}`) ?? 0) : 0;
@@ -89,6 +109,15 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 
 	vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
 		const url = String(input instanceof Request ? input.url : input);
+		for (const repo of repos.values()) {
+			const answer = await repo.handle(
+				new URL(url),
+				(init?.method ?? 'GET').toUpperCase(),
+				new Headers(init?.headers),
+				init?.body
+			);
+			if (answer) return answer;
+		}
 		if (url === `${base}/.well-known/openid-configuration`) {
 			return json({
 				issuer: base,
@@ -129,6 +158,7 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 				id,
 				visibility: project.visibility,
 				path: `project-${id}`,
+				web_url: webUrlOf(base, id),
 				default_branch: branches.get(id)?.name ?? 'main',
 				permissions: {
 					project_access: level ? { access_level: level } : null,
@@ -185,6 +215,7 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 					protected: true,
 					default: true,
 					developers_can_push: rule.pushLevel === 30,
+					commit: { id: repos.get(projectId)?.stub.head() ?? '0'.repeat(40) },
 					can_push: rule.pushLevel > 0 && level >= rule.pushLevel
 				});
 			}
@@ -229,6 +260,11 @@ export function stubGitlab(opts: GitlabStubOptions = {}): GitlabStub {
 			else memberLevels.delete(`${projectId}:${userId}`);
 		},
 		setBranch: (projectId, branch) => void branches.set(projectId, branch),
-		apiCalls: () => [...apiCalls]
+		apiCalls: () => [...apiCalls],
+		repo: (projectId, files, opts) => {
+			const repo = createRepo(repoContext, projectId, files, opts);
+			repos.set(projectId, repo);
+			return repo.stub;
+		}
 	};
 }
