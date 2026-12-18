@@ -1,3 +1,17 @@
+/** The newest write's re-import (docs/write-back-plan.md W9), from its `await_ci` job. */
+export interface ReimportView {
+	/** the write-back commit */
+	commit: string;
+	/** `waiting`: for the ARC's CI to rebuild the RO-Crate; `importing`: the crate is built, waiting for
+	 *  the ARC's running import to end; `done`: an import reads the commit (or already had it);
+	 *  `failed`: the CI failed or timed out, or PLANTdataHUB could not be asked (`message` says which). */
+	state: 'waiting' | 'importing' | 'done' | 'failed';
+	message: string | null;
+	/** ISO timestamps: when the write was committed, when the wait ended */
+	since: string;
+	finishedAt: string | null;
+}
+
 /** The write-back panel of the ARC page (docs/write-back-plan.md W4). Never carries the secret. */
 export interface WriteBackPanel {
 	enabled: boolean;
@@ -24,12 +38,14 @@ export interface WriteBackPanel {
 	blockedFiles: { path: string; commit: string; reason: string; at: string; fix: string }[];
 	/** What POST /observations did not write and the routing choices it made (W8), newest first. */
 	writeReport: {
-		kind: 'rejected' | 'batch-rejected' | 'tie-break' | 'warning';
+		kind: 'rejected' | 'batch-rejected' | 'tie-break' | 'warning' | 'ci-failed' | 'ci-timeout';
 		message: string;
 		firstAt: string;
 		lastAt: string;
 		count: number;
 	}[];
+	/** The newest write's re-import (W9); null before the first write. */
+	reimport: ReimportView | null;
 }
 
 /** How a `POST /observations` batch ended (W8), for the request log line and the metrics. */

@@ -6,12 +6,17 @@ import type { EtlJob } from '$lib/server/db/schema';
 import { errorMessage, isTransient } from './errors';
 import { logger, type LogFields, type LogLevel } from '$lib/server/log';
 import * as queue from './queue';
-import type { JobClaim, JobStep } from './queue';
+import type { JobClaim, JobProgress, JobStep } from './queue';
 
 type Db = PostgresJsDatabase<Record<string, unknown>>;
 
+/** How a job ended. `again` (only `await_ci`): not done, waiting for something outside; the job goes
+ *  back to the queue, due in `afterSeconds`, without counting the attempt. `progress` is recorded on the
+ *  job either way. */
 export type JobOutcome =
-	{ ok: true } | { ok: false; lost: true } | { ok: false; error: string; transient: boolean };
+	| { ok: true; again?: { afterSeconds: number }; progress?: JobProgress }
+	| { ok: false; lost: true }
+	| { ok: false; error: string; transient: boolean; progress?: JobProgress };
 
 export interface RunnerOptions {
 	db: Db;
@@ -158,8 +163,22 @@ export function startRunner(opts: RunnerOptions): Runner {
 				lastStep: last?.step,
 				lastStepMs: last?.ms
 			};
-			if (outcome.ok) {
-				const done = await queue.complete(opts.db, claim);
+			if (outcome.ok && outcome.again) {
+				const { afterSeconds } = outcome.again;
+				const kept = await queue.snooze(opts.db, claim, afterSeconds, outcome.progress);
+				log(
+					kept
+						? `etl: ${describe(job)} waiting, checks again in ${afterSeconds}s`
+						: `etl: ${describe(job)} waiting but its claim was lost`,
+					{
+						...ended,
+						outcome: kept ? 'waiting' : 'claim_lost',
+						againSeconds: afterSeconds,
+						level: kept ? 'info' : 'warn'
+					}
+				);
+			} else if (outcome.ok) {
+				const done = await queue.complete(opts.db, claim, outcome.progress);
 				log(
 					done
 						? `etl: ${describe(job)} succeeded in ${seconds}s`
@@ -175,7 +194,8 @@ export function startRunner(opts: RunnerOptions): Runner {
 			} else {
 				const result = await queue.fail(opts.db, claim, outcome.error, {
 					transient: outcome.transient,
-					retryDelaySeconds: opts.retryDelaySeconds
+					retryDelaySeconds: opts.retryDelaySeconds,
+					progress: outcome.progress
 				});
 				log(
 					`etl: ${describe(job)} ${result === 'retry' ? 'failed, will retry' : result} after ${seconds}s: ${outcome.error}`,

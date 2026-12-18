@@ -17,7 +17,7 @@ import {
 import { resetData, tableCounts } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
 import { executeJob } from './execute';
-import { enqueue, getLatestJob, type JobKind } from './queue';
+import { enqueue, getLatestJob, type ImportJobKind } from './queue';
 import { startRunner, type Runner } from './runner';
 
 vi.mock('$lib/server/db', async () => (await import('$lib/server/test-support/db-mock')).dbModule);
@@ -95,7 +95,7 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 	});
 
 	/** Enqueues a job, runs the real executeJob under the real runner, resolves with the finished job. */
-	async function runJob(kind: JobKind, maxAttempts = 3): Promise<EtlJob> {
+	async function runJob(kind: ImportJobKind, maxAttempts = 3): Promise<EtlJob> {
 		await enqueue(t.db, { arcId: ARC_ID, kind, requestedBy: t.userId, maxAttempts });
 		runners.push(
 			startRunner({
@@ -165,10 +165,15 @@ describe.skipIf(!hasTestDb)('ETL pipeline end to end (stubbed PLANTdataHUB)', ()
 		});
 	});
 
-	it("calls PLANTdataHUB with the importing user's token, for the project and the RO-Crate", async () => {
+	it("calls PLANTdataHUB with the importing user's token, for the project, the RO-Crate and its package", async () => {
 		await runJob('full');
 		const gitlabCalls = seen.filter((c) => c.url.startsWith('https://gitlab.test'));
-		expect(gitlabCalls).toHaveLength(2);
+		// the third asks which commit the crate is from (W9); this stub does not know, so it stays null
+		expect(gitlabCalls.map((c) => new URL(c.url).pathname.split('/').slice(5, 6)[0])).toEqual([
+			undefined,
+			'packages',
+			'packages'
+		]);
 		expect(gitlabCalls.every((c) => c.authorization === `Bearer ${TOKEN}`)).toBe(true);
 	});
 

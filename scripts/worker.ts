@@ -5,15 +5,15 @@
  *
  * It needs the web app's configuration (DATABASE_URL, ORIGIN, BETTER_AUTH_SECRET, OIDC_*) because it
  * refreshes the importing user's PLANTdataHUB token through better-auth, plus the optional ETL_* and
- * HTTP_* settings. An invalid configuration aborts at start-up with one readable error (src/lib/server/env.ts).
+ * HTTP_* settings, and WRITE_BACK_ENABLED/WRITE_CREDENTIAL_KEY to re-import after a write-back commit
+ * with the ARC's write credential (without them, that falls back to the writing user's login). An invalid configuration aborts at start-up with one readable error (src/lib/server/env.ts).
  * Design and failure modes: docs/etl-worker.md.
  */
 import { hostname } from 'node:os';
 import { config } from '$lib/server/env';
 import { closeDb, db } from '$lib/server/db';
-import { executeJob } from '$lib/server/etl/execute';
 import { startRunner } from '$lib/server/etl/runner';
-import { getWorkerAccessToken } from '$lib/server/etl/worker-auth';
+import { workerExecute } from '$lib/server/etl/worker-execute';
 import { logger } from '$lib/server/log';
 
 const workerId = `${hostname()}-${process.pid}`;
@@ -33,12 +33,7 @@ const runner = startRunner({
 	pollSeconds: etl.pollSeconds,
 	retryDelaySeconds: etl.retryDelaySeconds,
 	shutdownTimeoutSeconds: etl.shutdownTimeoutSeconds,
-	execute: (job, beginStep) =>
-		executeJob(job.kind, job.arcId, {
-			userId: job.requestedBy,
-			getToken: () => getWorkerAccessToken(job.requestedBy),
-			beginStep
-		}),
+	execute: workerExecute,
 	// No HTTP port, so no liveness probe: if the database stays unreachable, exit non-zero and let the
 	// kubelet restart the pod.
 	onFatal: (reason) => {

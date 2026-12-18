@@ -46,6 +46,8 @@ export async function executeJob(
 ): Promise<ExecuteResult> {
 	let raw: unknown;
 
+	// a wait for the CI imports nothing (`worker-execute.ts` runs it)
+	if (kind === 'await_ci') return precondition('Not an import job.');
 	if (kind === 'full') {
 		await resetDownstream(arcId, ['transform', 'load']);
 		if (!(await ctx.beginStep('extract'))) return LOST;

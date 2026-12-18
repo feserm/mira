@@ -134,7 +134,8 @@ secrets:
     key: METRICS_TOKEN
   # Required when writeBack.enabled. At least 32 characters, not BETTER_AUTH_SECRET. Encrypts the GitLab
   # service-account tokens ARC Maintainers store in MIRA; rotating it means every ARC's token must be
-  # stored again (docs/secret-rotation.md). The web pods read it.
+  # stored again (docs/secret-rotation.md). The web pods and the worker read it (the worker re-imports
+  # an ARC after a write with its write credential).
   #   kubectl -n mira create secret generic mira-write-credential --from-literal=WRITE_CREDENTIAL_KEY="$(openssl rand -base64 48)"
   writeCredentialKey:
     name: ''

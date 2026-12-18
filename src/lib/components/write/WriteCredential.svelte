@@ -20,6 +20,15 @@
 		});
 	}
 
+	function formatTime(iso: string) {
+		return new Date(iso).toLocaleString(undefined, {
+			month: 'short',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit'
+		});
+	}
+
 	/** Clears the token field after every answer, also a refused one: it is never kept on the page. */
 	const submit: SubmitFunction = () => {
 		submitting = true;
@@ -83,6 +92,30 @@
 			</div>
 		{/if}
 
+		{#if panel.reimport}
+			{@const r = panel.reimport}
+			<div class="mt-2 text-sm" role={r.state === 'failed' ? 'alert' : 'status'}>
+				<p class={r.state === 'failed' ? 'text-error' : ''}>
+					Last write: commit <code>{r.commit.slice(0, 8)}</code> ({formatTime(r.since)}).
+					{#if r.state === 'waiting'}
+						<span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
+						Waiting for PLANTdataHUB to rebuild the ARC's RO-Crate; MIRA then imports it.
+					{:else if r.state === 'importing'}
+						<span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
+						The RO-Crate is rebuilt; MIRA imports it once the running import has ended.
+					{:else if r.state === 'done'}
+						The RO-Crate was rebuilt and MIRA imports it (see the import status above); the
+						observations appear in GET requests after that.
+					{:else}
+						Not imported automatically.
+					{/if}
+				</p>
+				{#if r.state === 'failed' && r.message}
+					<p class="mt-1">{r.message}</p>
+				{/if}
+			</div>
+		{/if}
+
 		{#if panel.blockedFiles.length}
 			<div class="mt-2 text-sm" role="alert">
 				<p class="text-error">
@@ -111,12 +144,17 @@
 					{panel.writeReport.length === 1 ? 'entry' : 'entries'}
 				</summary>
 				<p class="mt-1 text-xs text-base-content/50">
-					What clients posted that MIRA did not write, and where it chose between several data
-					files. The same entry from a later export is counted, not repeated.
+					What clients posted that MIRA did not write, where it chose between several data files,
+					and writes whose RO-Crate the ARC's CI did not rebuild. The same entry from a later export
+					is counted, not repeated.
 				</p>
 				<ul class="mt-1 list-disc pl-5">
 					{#each panel.writeReport as entry (`${entry.kind}:${entry.message}`)}
-						<li class={entry.kind.endsWith('rejected') ? 'text-error' : ''}>
+						<li
+							class={entry.kind.endsWith('rejected') || entry.kind.startsWith('ci-')
+								? 'text-error'
+								: ''}
+						>
 							{entry.message}
 							<span class="text-xs text-base-content/50">
 								({formatDate(entry.lastAt)}{#if entry.count > 1}, {entry.count} times since {formatDate(

@@ -23,6 +23,7 @@ import {
 import { authenticateBrapi, brapiError } from '$lib/server/brapi/auth';
 import { readJsonBody } from '$lib/server/brapi/body';
 import { errorMessage, logger } from '$lib/server/log';
+import { enqueueCiWait } from '$lib/server/etl/queue';
 import { checkWriteReadiness } from '$lib/server/write/credential';
 import { GitlabUnavailable } from '$lib/server/write/gitlab-checks';
 import {
@@ -163,12 +164,29 @@ async function importedArc(arcId: number) {
 	return { rawRoCrate: staging?.rawRoCrate ?? null, units: arcUnits, names };
 }
 
+/** After a commit, the worker waits for the ARC's CI and re-imports it (docs/write-back-plan.md W9). The
+ *  commit is made whatever happens here: a failure to queue only means the reply asks for an import by
+ *  hand. */
+async function queueReimport(arcId: number, commit: string, userId: string): Promise<boolean> {
+	try {
+		await enqueueCiWait(db, { arcId, commitSha: commit, requestedBy: userId });
+		return true;
+	} catch (e) {
+		logger.error(`write: could not queue the re-import: ${errorMessage(e)}`, {
+			arc_id: arcId,
+			commit
+		});
+		return false;
+	}
+}
+
 /**
  * Writes observations into the ARC (docs/adr/0007-write-back-observations.md, docs/write-back-plan.md
  * W8): one commit on the ARC's default branch for everything new in the batch, through the planner and
  * the GitLab writer (`write/plan.ts`, `write/gitlab.ts`). Observations already in the ARC are no-ops,
- * so GridScore's re-exports write nothing. The database is not touched: the observations reach the BrAPI
- * tables with the ARC's next import, and the reply says so.
+ * so GridScore's re-exports write nothing. The BrAPI tables are not touched: the observations reach them
+ * with the ARC's next import, which the worker queues by itself once the ARC's CI has rebuilt the
+ * RO-Crate (`queueReimport`, W9), and the reply says so.
  *
  * Structural failures write nothing and answer for the whole batch (ADR section 5): 403 when write-back
  * is not ready or PLANTdataHUB refuses the service account, with the fix; 409 for an ARC that was never
@@ -247,12 +265,14 @@ export const POST: RequestHandler = async (event) => {
 	}
 
 	const committed = result.kind === 'committed' ? result : undefined;
+	const reimportQueued = committed ? await queueReimport(arcId, committed.commit, user.id) : false;
 	const reply = buildReply({
 		posted: body,
 		outcomes: result.plan.outcomes,
 		report: result.plan.report,
 		names: arc.names,
 		commit: committed?.commit,
+		reimportQueued,
 		blocked: committed?.blocked,
 		unchecked: committed?.unchecked,
 		credentialWarning: readiness.warning

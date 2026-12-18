@@ -75,8 +75,8 @@ code; never run on staging.** Correct this section after the first dry run.
 
 ## What the key does, and so what breaks
 
-`WRITE_CREDENTIAL_KEY` (Secret named in `secrets.writeCredentialKey`, read by the web pods only, and only when
-`writeBack.enabled`) encrypts one thing: the GitLab service-account token each ARC Maintainer stores on the ARC page
+`WRITE_CREDENTIAL_KEY` (Secret named in `secrets.writeCredentialKey`, read by the web pods and the worker, and only when
+`writeBack.enabled`; the worker re-imports an ARC after a write with its write credential, W9) encrypts one thing: the GitLab service-account token each ARC Maintainer stores on the ARC page
 (`arc_write_credential.secret_encrypted`). It is deliberately **not** `BETTER_AUTH_SECRET`, so rotating either one
 leaves the other alone: rotating `BETTER_AUTH_SECRET` signs everyone out but keeps write-back working, and rotating this
 key signs nobody out.
@@ -105,9 +105,10 @@ affected ARCs and their bots first (step 2).
 3. [ ] **Generate and store the new key** (at least 32 characters, not the value of `BETTER_AUTH_SECRET`; it is never
        printed):
        `kubectl -n mira create secret generic mira-write-credential --from-literal=WRITE_CREDENTIAL_KEY="$(openssl rand -base64 48)" --dry-run=client -o yaml | kubectl -n mira apply -f -`.
-4. [ ] **Restart the web app:** `kubectl -n mira rollout restart deploy/mira && kubectl -n mira rollout status deploy/mira`.
-       Expected: no `Invalid server configuration` in `kubectl -n mira logs deploy/mira | head`. The worker does not read
-       the key today.
+4. [ ] **Restart the web app and the worker:** `kubectl -n mira rollout restart deploy/mira deploy/mira-worker && kubectl -n mira rollout status deploy/mira && kubectl -n mira rollout status deploy/mira-worker`.
+       Expected: no `Invalid server configuration` in `kubectl -n mira logs deploy/mira | head` or
+       `kubectl -n mira logs deploy/mira-worker | head`. Until a Maintainer stores the token again, a re-import after a
+       write falls back to the writing user's PLANTdataHUB login.
 5. [ ] **Optional, tidy:** clear the unreadable ciphertexts so the rows say what happened:
        `$PG "update arc_write_credential set removed_at = now(), secret_encrypted = null, last_error = 'key rotated' where removed_at is null"`.
        The ARC pages then show "No write credential is stored" instead of the key message.

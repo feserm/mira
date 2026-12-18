@@ -2,9 +2,9 @@
  *  database is a parameter, so the web app, the worker and the tests (which use a throwaway database)
  *  share this code. All time arithmetic uses the database clock (`now()`), never the pod's, so clock
  *  skew between pods cannot expire a healthy lease. Design and failure modes: docs/etl-worker.md. */
-import { and, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { etlJob, roCrateStaging, type EtlJob } from '$lib/server/db/schema';
+import { etlJob, IMPORT_JOB_KINDS, roCrateStaging, type EtlJob } from '$lib/server/db/schema';
 
 // Only the tables the queue touches, so tests can pass a plain drizzle instance.
 type Db = PostgresJsDatabase<Record<string, unknown>>;
@@ -19,15 +19,23 @@ export type JobClaim = Pick<EtlJob, 'id' | 'arcId' | 'attempts'> & { workerId: s
 
 const ACTIVE = ['queued', 'running'] as const;
 
+export type ImportJobKind = (typeof IMPORT_JOB_KINDS)[number];
+
+/** The ARC's import jobs; a wait for the CI (`await_ci`) is none. */
+const isImport = inArray(etlJob.kind, [...IMPORT_JOB_KINDS]);
+
 export interface EnqueueInput {
 	arcId: number;
-	kind: JobKind;
+	kind: ImportJobKind;
 	requestedBy: string;
 	maxAttempts?: number;
+	/** the write-back commit this import is queued for (W9); see `etlJob.commitSha` */
+	commitSha?: string;
 }
 
-/** Inserts a job, or returns the ARC's already active (queued or running) job. The partial unique
- *  index `etl_job_one_active_per_arc` makes this race-free: two concurrent callers get the same job. */
+/** Inserts an import job, or returns the ARC's already active (queued or running) import job. The
+ *  partial unique index `etl_job_one_active_per_arc` makes this race-free: two concurrent callers get
+ *  the same job. */
 export async function enqueue(
 	db: Db,
 	input: EnqueueInput
@@ -38,26 +46,63 @@ export async function enqueue(
 			arcId: input.arcId,
 			kind: input.kind,
 			requestedBy: input.requestedBy,
+			commitSha: input.commitSha ?? null,
 			...(input.maxAttempts ? { maxAttempts: input.maxAttempts } : {})
 		})
 		.onConflictDoNothing()
 		.returning();
 	if (inserted) return { job: inserted, created: true };
 
-	const [existing] = await db
-		.select()
-		.from(etlJob)
-		.where(and(eq(etlJob.arcId, input.arcId), or(...ACTIVE.map((s) => eq(etlJob.state, s)))));
+	const existing = await getActiveImport(db, input.arcId);
 	// The active job finished between the insert and this select: try once more.
 	if (!existing) return enqueue(db, input);
 	return { job: existing, created: false };
 }
 
+/** The ARC's queued or running import, if any. */
+export async function getActiveImport(db: Db, arcId: number): Promise<EtlJob | undefined> {
+	const [job] = await db
+		.select()
+		.from(etlJob)
+		.where(and(eq(etlJob.arcId, arcId), isImport, or(...ACTIVE.map((s) => eq(etlJob.state, s)))));
+	return job;
+}
+
+/** The ARC's newest import job (what the ARC page shows as "the import"). */
 export async function getLatestJob(db: Db, arcId: number): Promise<EtlJob | null> {
 	const [job] = await db
 		.select()
 		.from(etlJob)
-		.where(eq(etlJob.arcId, arcId))
+		.where(and(eq(etlJob.arcId, arcId), isImport))
+		.orderBy(desc(etlJob.createdAt), desc(etlJob.id))
+		.limit(1);
+	return job ?? null;
+}
+
+/** Queues a wait for the CI of a write-back commit (W9). One per commit, never deduplicated against the
+ *  ARC's import or other waits: each commit has its own pipeline. */
+export async function enqueueCiWait(
+	db: Db,
+	input: { arcId: number; commitSha: string; requestedBy: string }
+): Promise<EtlJob> {
+	const [job] = await db
+		.insert(etlJob)
+		.values({
+			arcId: input.arcId,
+			kind: 'await_ci',
+			requestedBy: input.requestedBy,
+			commitSha: input.commitSha
+		})
+		.returning();
+	return job;
+}
+
+/** The ARC's newest wait for the CI, for the ARC page. */
+export async function getLatestCiWait(db: Db, arcId: number): Promise<EtlJob | null> {
+	const [job] = await db
+		.select()
+		.from(etlJob)
+		.where(and(eq(etlJob.arcId, arcId), eq(etlJob.kind, 'await_ci')))
 		.orderBy(desc(etlJob.createdAt), desc(etlJob.id))
 		.limit(1);
 	return job ?? null;
@@ -137,10 +182,14 @@ export async function setStep(db: Db, c: JobClaim, step: JobStep): Promise<boole
 	return rows.length > 0;
 }
 
-export async function complete(db: Db, c: JobClaim): Promise<boolean> {
+/** What a job may record about its own progress when it ends or waits (`await_ci`). */
+export type JobProgress = Partial<Pick<EtlJob, 'pipelineId' | 'crateBuiltAt'>>;
+
+export async function complete(db: Db, c: JobClaim, progress: JobProgress = {}): Promise<boolean> {
 	const rows = await db
 		.update(etlJob)
 		.set({
+			...progress,
 			state: 'succeeded',
 			error: null,
 			currentStep: null,
@@ -162,7 +211,7 @@ export async function fail(
 	db: Db,
 	c: JobClaim,
 	error: string,
-	opts: { transient: boolean; retryDelaySeconds: number }
+	opts: { transient: boolean; retryDelaySeconds: number; progress?: JobProgress }
 ): Promise<FailOutcome> {
 	const [row] = await db
 		.select({ attempts: etlJob.attempts, maxAttempts: etlJob.maxAttempts })
@@ -174,6 +223,7 @@ export async function fail(
 		const rows = await db
 			.update(etlJob)
 			.set({
+				...opts.progress,
 				state: 'queued',
 				error,
 				lockedBy: null,
@@ -189,6 +239,7 @@ export async function fail(
 	const rows = await db
 		.update(etlJob)
 		.set({
+			...opts.progress,
 			state: 'failed',
 			error,
 			lockedBy: null,
@@ -199,6 +250,32 @@ export async function fail(
 		.where(fenced(c))
 		.returning({ id: etlJob.id });
 	return rows.length ? 'failed' : 'lost';
+}
+
+/** Puts a job that is waiting for something outside (the ARC's CI) back in the queue, due again in
+ *  `seconds`. Like `release`, the attempt is not counted: attempts count failures, not checks. */
+export async function snooze(
+	db: Db,
+	c: JobClaim,
+	seconds: number,
+	progress: JobProgress = {}
+): Promise<boolean> {
+	const rows = await db
+		.update(etlJob)
+		.set({
+			...progress,
+			state: 'queued',
+			attempts: sql`${etlJob.attempts} - 1`,
+			error: null,
+			currentStep: null,
+			lockedBy: null,
+			leaseExpiresAt: null,
+			runAfter: sql`now() + make_interval(secs => ${seconds})`,
+			updatedAt: sql`now()`
+		})
+		.where(fenced(c))
+		.returning({ id: etlJob.id });
+	return rows.length > 0;
 }
 
 /** Gives a job back (graceful shutdown). The attempt is not counted and no delay applies. */

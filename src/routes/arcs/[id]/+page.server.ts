@@ -11,8 +11,8 @@ import { getArc } from '$lib/server/plantdatahub';
 import { getAccessToken } from '$lib/server/plantdatahub-token';
 import { resolveArcId } from '$lib/server/brapi/arc';
 import { requireArcPageAccess } from '$lib/server/arc-page-access';
-import { enqueue, getLatestJob, type JobKind } from '$lib/server/etl/queue';
-import { toJobView } from '$lib/server/etl/job-view';
+import { enqueue, getLatestCiWait, getLatestJob, type ImportJobKind } from '$lib/server/etl/queue';
+import { toJobView, toReimportView } from '$lib/server/etl/job-view';
 import { TokenError } from '$lib/server/etl/errors';
 import { getWorkerAccessToken } from '$lib/server/etl/worker-auth';
 import {
@@ -56,7 +56,8 @@ async function writeBackPanel(
 			...file,
 			fix: blockedFileFix(file.path)
 		})),
-		writeReport: staging?.writeReport ?? []
+		writeReport: staging?.writeReport ?? [],
+		reimport: toReimportView(await getLatestCiWait(db, arcId))
 	};
 	if (!panel.enabled || !imported) return panel;
 	const readiness = await checkWriteReadiness(arcId);
@@ -102,7 +103,7 @@ export const load: PageServerLoad = async (event) => {
 
 /** The ETL runs in the worker (docs/etl-worker.md). The actions only authenticate, check the
  *  preconditions the buttons imply, queue a job and return; the page polls the job's state. */
-async function queueJob(event: RequestEvent, kind: JobKind) {
+async function queueJob(event: RequestEvent, kind: ImportJobKind) {
 	const user = event.locals.user;
 	if (!user) error(401, 'Not signed in');
 	const arcId = await requireArcPageAccess(event);

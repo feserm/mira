@@ -43,7 +43,7 @@ From the spikes and captures (details in the ADR's Context):
 | W6  | Batch planner (pure: what to append where)     | W1         | large  | done  |
 | W7  | GitLab writer (commit, LFS, lock)              | W4, W6     | large  | done  |
 | W8  | `POST /observations` endpoint                  | W2, W5, W7 | medium | done  |
-| W9  | Re-import after the ARC's CI                   | W7         | medium | open  |
+| W9  | Re-import after the ARC's CI                   | W7         | medium | done  |
 | W10 | End-to-end acceptance, docs, release           | all        | medium | open  |
 
 W2, W3 and W6 can run in parallel. W6 is the riskiest piece of logic and has no external
@@ -397,7 +397,7 @@ request log and two metrics. Choices beyond the bullets:
   readiness 403 (with its fix) as getting past the access check. `report.test.ts` and `observability.test.ts` cover the merge and
   the request line.
 
-### W9. Re-import after the ARC's CI
+### W9. Re-import after the ARC's CI (done)
 
 - After a commit, the worker gets a job (`etl/queue.ts`) with the commit SHA. It reads the pipeline
   from the commit response (`last_pipeline`, ADR open question 1) or `GET /pipelines?sha=`, and polls
@@ -407,10 +407,67 @@ request log and two metrics. Choices beyond the bullets:
   `etl_job_one_active_per_arc`). So two writes in a row queue one Extract, but there is a catch:
   if the active job is **already running**, it may have fetched the crate from before this
   commit, and returning it would lose the write until the next import. The job must therefore
-  record which commit it extracted (the crate's package is built per commit), and W9 enqueues
-  again once that job ends if its commit is older than the write. A rerun of the CI job changes
-  nothing.
+  record which commit it extracted, and W9 enqueues again once that job ends if its commit is older
+  than the write. A rerun of the CI job changes nothing.
 - The polling uses the service account's token (it can read pipelines), not a user's login.
+
+Spike (2026-12-18, PLANTdataHUB GitLab 19.6, read-only, test ARC `miappe-topictable/gridscore-barley-trial`, project 4800):
+`GET /repository/commits/:sha` carries `last_pipeline` and `GET /pipelines?sha=` finds the same pipeline. A push runs
+`quality_report_generator` and `ARC RO-Crate` (stage `arc_json`, about 12 s; the pipeline under a minute). **The crate is not
+built "per commit" as a package of its own:** it is the generic package `isa_arc_json`, a single version `0.0.1`, that collects a
+new `arc-ro-crate-metadata.json` from every pipeline (24 files after 7 pipelines); the download by name answers `302` to object
+storage and serves the newest. Each package file lists the pipeline (with its `sha`) that built it and its `file_sha256`, and
+the sha256 of the download matched the newest file's. A listing before or after the download cannot tell which file was served
+(a new one may land in between); the download's own hash can. Order is not a commit relation either (a re-run of an old
+commit's pipeline makes a newer file from an older commit): `GET /repository/merge_base?refs[]=&refs[]=` answers whether one
+commit is in another.
+
+Done: `etl/ci-wait.ts` (the wait), `etl/ci.ts` (the GitLab calls), `etl/write-token.ts` and `etl/worker-execute.ts` (the worker's
+token and dispatch), the job kind `await_ci` and the columns `etl_job.commit_sha`, `pipeline_id`, `crate_built_at` and
+`ro_crate_staging.crate_commit` (migration `0016`), the line in the ARC page's write-back panel, and the worker's
+`WRITE_CREDENTIAL_KEY` in the chart. Choices beyond the bullets (decided with the owner 2026-12-18):
+
+- **The token is the ARC's write credential, for the wait and for the import it queues** (decision 1): a write arrives with an API
+  token whose owner's login may be stale, and the service account (Developer or more) may read the pipelines, the repository and
+  the package. If the credential is gone, unreadable or expired, the token owner's login is the fallback; if that fails too, the
+  job fails with a message saying both. So the worker now reads `WRITE_CREDENTIAL_KEY` (chart: `worker-deployment.yaml`, when
+  `writeBack.enabled`). That was needed anyway: the worker gets `WRITE_BACK_ENABLED=true` from the shared ConfigMap, and the
+  environment check refuses that without the key, so with write-back on, the worker would not have started. An import someone
+  starts on the ARC page still runs as them.
+- **The wait is an `etl_job` of kind `await_ci`, one per commit** (decision 2), queued by `POST /observations` right after the
+  commit (a failure to queue it only changes the reply's note). It is durable, leased and retried like any job, but **each claim is
+  one check**: the job asks PLANTdataHUB once, then ends or goes back to the queue due again later (`queue.snooze`, the runner's
+  `again` outcome; the attempt is not counted, so attempts count failures only). Waiting holds no worker slot, and a restart, a
+  rollout or a lost lease means the next claim checks again. Backoff: a quarter of the time waited, 5 to 30 s; the time allowed is
+  10 minutes from the commit (`CI_TIMEOUT_SECONDS`; the measured pipeline takes under one, shared runners can queue). The unique
+  index `etl_job_one_active_per_arc` now covers the import kinds only, so waits never block or deduplicate an import; the ARC page's
+  "latest job", the queue metrics and `enqueue` look at imports only.
+- **A check**, until the crate is built: the commit's pipeline (`last_pipeline`, else `/pipelines?sha=`; none yet means wait), then
+  the newest run of its `ARC RO-Crate` job. `success` records `crate_built_at`; `failed`, `canceled`, `skipped`, or a pipeline that
+  ended without that job, fails the wait (`ci-failed`); still running at the deadline fails it (`ci-timeout`). A delayed claim
+  never times out a CI that succeeded meanwhile: the deadline is applied only to what the check sees. Once the crate is built: if
+  `ro_crate_staging.crate_commit` contains the write (`merge_base`), nothing is queued; else `enqueue` a `full` import with
+  `commit_sha`. A newly created or a **queued** `full` import ends the wait (it has not extracted yet and reads the new crate); a
+  **running** import, or a queued `transform`/`load`, makes the wait check again every 10 s and, once it has ended, decide again
+  from the commit that import recorded.
+- **Extract records the crate's commit:** it hashes the downloaded crate and takes the newest package file with that sha256 and
+  the newest pipeline that built it (`crate_commit`). Not knowing it (no match, the package cannot be listed) fails nothing: a wait
+  then queues one more import. **The data files are now read at that commit**, not at the head of the default branch, so the
+  files and the crate agree; without a known commit, still the default branch.
+- **The ARC page** (decision 3): the write-back panel shows the newest write's re-import: waiting for the CI, crate built and waiting
+  for the running import, done, or why not (with the pipeline or job link and "start the import on this page"), and the page polls
+  while a wait is active, without disabling the import buttons. A failure or timeout also goes into the write report (kinds
+  `ci-failed`, `ci-timeout`; commit and link, no value). `POST /observations`' INFO note now says MIRA re-imports by itself.
+- **No token** in a log line, an error, a job row or page data: the token is a `Secret` up to the `Authorization` header, and the
+  errors of `ci.ts` name only the call and the status. The tests check the log lines and every `etl_job` row.
+- Tests: `etl/ci-wait.test.ts` (real Postgres, the stub's repository with a CI model: pipelines, jobs with re-runs, `merge_base`,
+  the crate package with sha256 and pipelines). Pipeline success leads to a real import that reads the commit with the bot token,
+  and reads the data files at the crate's commit although a later push exists; failure and timeout (and no pipeline, no crate
+  job); a re-run of the job; two writes while an import is queued give one import; a write while an import from an older commit
+  runs gives a second import once it has ended; an import at or past the write gives none; a stopped worker and then a dead one in
+  the middle of polling. `post.test.ts` checks that a commit queues one wait and a no-op none.
+- **Not verified:** a real pipeline after a real write (W10's staging run); a GitLab answer to `merge_base` for a commit it does not
+  have (taken as "not contained", which at worst queues one import too many).
 
 ### W10. Acceptance, docs, release
 

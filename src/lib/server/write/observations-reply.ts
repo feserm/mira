@@ -29,6 +29,8 @@ export interface ReplyInput {
 	names: ReplyNames;
 	/** the commit written; undefined when there was nothing to write */
 	commit?: string;
+	/** MIRA re-imports the ARC by itself once its CI has rebuilt the RO-Crate (W9) */
+	reimportQueued?: boolean;
 	blocked?: WriteBlockedFile[];
 	unchecked?: string[];
 	/** from the readiness check: the write credential expires soon */
@@ -80,12 +82,18 @@ export function clientUploaders(posted: unknown[]): string[] {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** The note that every 200 carries: a GET serves the observations only after the next import. */
-export function eventualConsistencyNote(commit: string | undefined): string {
+/** The note that every 200 carries: a GET serves the observations only after the next import. With a
+ *  commit, MIRA starts that import itself once PLANTdataHUB has rebuilt the RO-Crate (W9). */
+export function eventualConsistencyNote(
+	commit: string | undefined,
+	reimportQueued = false
+): string {
+	if (commit && reimportQueued)
+		return `Written to the ARC in commit ${commit.slice(0, 8)}. The observations appear in GET /observations after MIRA has imported the ARC again, which it does by itself once PLANTdataHUB has rebuilt the ARC's RO-Crate (usually within a few minutes); the ARC's page in MIRA shows the progress.`;
 	const what = commit
 		? `Written to the ARC in commit ${commit.slice(0, 8)}.`
 		: 'Nothing new to write: no commit was made.';
-	return `${what} The observations appear in GET /observations after MIRA next imports the ARC, once PLANTdataHUB has rebuilt its RO-Crate; until then, start the import on the ARC's page in MIRA.`;
+	return `${what} The observations appear in GET /observations after MIRA next imports the ARC, once PLANTdataHUB has rebuilt its RO-Crate; if that does not happen by itself, start the import on the ARC's page in MIRA.`;
 }
 
 export function buildReply(input: ReplyInput): Reply {
@@ -129,7 +137,7 @@ export function buildReply(input: ReplyInput): Reply {
 	const rejected = outcomes.length - created - exists;
 	status.unshift({
 		messageType: 'INFO',
-		message: `${plural(created, 'observation')} written, ${exists} already in the ARC, ${rejected} rejected. ${eventualConsistencyNote(input.commit)}`
+		message: `${plural(created, 'observation')} written, ${exists} already in the ARC, ${rejected} rejected. ${eventualConsistencyNote(input.commit, input.reimportQueued)}`
 	});
 
 	for (const t of input.report.tieBreaks) {
