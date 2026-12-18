@@ -1,5 +1,16 @@
 # Release notes
 
+## Unreleased
+
+### New
+
+**`GET /{repo}/brapi/v2/programs` and `GET /{repo}/brapi/v2/studytypes`**, both advertised in `/serverinfo`. GridScore's import asks for programs first and failed without them.
+
+- An ARC's program is the GitLab group (namespace) that holds its project: `programName` is the group's name, and the ARC's trial carries its `programDbId` and `programName`. Like every BrAPI row it is per ARC, so two ARCs of the same group each have a program of that name, with different DbIds. The other program fields are null.
+- **A study's `studyType` is the protocol type of the assay that takes its observation units** (the Protocol Type term's name, e.g. `plant phenotyping protocol`); `studytypes` lists the distinct ones. A study without observation units, or whose assay rows have no Protocol Type, has none. When a study's units are in assays of different protocol types, the type most units have is used and the import report says so. Re-import an ARC to get its study types.
+- **`/serverinfo` advertises `POST` for `observations` and `observationunits`** when write-back is switched on. Without write-back it lists only `GET`, as every `POST` would be refused.
+- **Re-import each ARC** (full import, so Extract runs) after upgrading: the group is recorded at Extract (migration `0017_arc_group` adds `ro_crate_staging.group_path` and `group_name`). Until then an ARC has no program, and `GET /programs` returns an empty list for it.
+
 ## 0.3.0 (2026-12-18)
 
 ### Breaking

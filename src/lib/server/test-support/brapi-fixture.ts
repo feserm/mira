@@ -6,6 +6,8 @@
  *  - gamma: a different ARC at the same site X as alpha, with a "Seed-A" of the same genebank PUI
  *    as alpha's but different passport data. Every ARC has rows of its own (ADR 0005), so each
  *    serves its own version.
+ *  alpha and beta sit in the same GitLab group (GROUP), so each has its own program of that name;
+ *  gamma has no group recorded, so it has no program.
  *  Names are chosen so that data of one ARC is recognisable inside another ARC's response. */
 import { arcSpec, GREENHOUSE_COMMENTS, ROE, type ArcSpec, type PersonSpec } from './arc-fixtures';
 import {
@@ -31,6 +33,9 @@ export const REPOS = {
 } as const;
 
 export const ARC_IDS = { alpha: 1, beta: 2, gamma: 3 } as const;
+
+/** The GitLab group of alpha and beta (gamma's staging row records none). */
+export const GROUP = { path: 'plants/group', name: 'Group' } as const;
 
 /** The PUI alpha and gamma both state for their "Seed-A" (only alpha's Seed-A; Seed-B has none). */
 export const GENEBANK_PUI = 'https://doi.org/10.25642/IPK/GBIS/70928';
@@ -116,6 +121,7 @@ export async function seedBrapiFixture(t: DmlTestDb) {
 		path: REPOS.alpha,
 		spec: alphaSpec,
 		datamaps: [ALPHA_DATAMAP],
+		group: GROUP,
 		...opts
 	});
 	await importArc(t.db, {
@@ -123,6 +129,7 @@ export async function seedBrapiFixture(t: DmlTestDb) {
 		path: REPOS.beta,
 		spec: betaSpec,
 		datamaps: [BETA_DATAMAP],
+		group: GROUP,
 		...opts
 	});
 	await importArc(t.db, { arcId: ARC_IDS.gamma, path: REPOS.gamma, spec: gammaSpec, ...opts });

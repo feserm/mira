@@ -95,6 +95,22 @@ export interface BrapiContact {
 	type?: string | null;
 }
 
+/** BrAPI wire-format Program, as returned by GET /programs. */
+export interface BrapiProgram {
+	programDbId: string;
+	programName: string;
+	abbreviation?: string | null;
+	commonCropName?: string | null;
+	documentationURL?: string | null;
+	fundingInformation?: string | null;
+	leadPersonDbId?: string | null;
+	leadPersonName?: string | null;
+	objective?: string | null;
+	programType?: 'STANDARD' | 'PROJECT' | null;
+	externalReferences: ExternalReference[];
+	additionalInfo: AdditionalInfo;
+}
+
 /** BrAPI wire-format Trial, as returned by GET /trials. */
 export interface BrapiTrial {
 	trialDbId: string;

@@ -82,11 +82,13 @@ its own `pending|success|failed` status/timestamp/error columns:
    are handled as named accessor/setter functions instead. Read the large comment block at the top of
    `transform.ts` before touching this file — it explains the registry-keying rationale in detail.
    Study-level MIAPPE fields aren't in `sssom.tsv` yet and are still read by hand (comment-name lookup
-   on the ISA study); program mapping is not yet implemented. Observations and observation
-   variables are not ISA fields: `observations.ts` reads them from the data files, using the datamap
-   (`datamap.ts`, read from the raw JSON-LD because ARCtrl drops headers/terms/units). Rows are
-   joined to observation units by `row=` selector, then sample name; rows it cannot place are skipped
-   and listed in `ro_crate_staging.import_report`, shown on the ARC page.
+   on the ISA study). The ARC's one program is not from the crate: it is the GitLab group holding
+   the project, recorded by Extract (`ro_crate_staging.group_path`/`group_name`) and upserted by
+   Load. Observations and observation variables are not ISA fields: `observations.ts` reads them
+   from the data files, using the datamap (`datamap.ts`, read from the raw JSON-LD because ARCtrl
+   drops headers/terms/units). Rows are joined to observation units by `row=` selector, then
+   sample name; rows it cannot place are skipped and listed in `ro_crate_staging.import_report`,
+   shown on the ARC page.
 3. **Load** (`load.ts`) — upserts the transform result into the BrAPI tables inside one
    transaction, keyed on `(arc_id, source_id)` via a generic `upsertArcScoped` helper built from
    Drizzle's `onConflictDoUpdate`, then prunes what the ARC no longer contains. **Every BrAPI table

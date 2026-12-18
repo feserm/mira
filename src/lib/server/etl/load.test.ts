@@ -6,6 +6,7 @@ import {
 	location,
 	observation,
 	observationUnit,
+	program,
 	study,
 	trial
 } from '$lib/server/db/schema';
@@ -34,7 +35,8 @@ import {
 	resetData,
 	rowIds,
 	stageArc,
-	tableCounts
+	tableCounts,
+	type GroupSpec
 } from '$lib/server/test-support/seed';
 import { waitFor } from '$lib/server/test-support/wait';
 import { brapiId } from '$lib/server/brapi/ids';
@@ -88,8 +90,16 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 	});
 
 	const count = async (table: string) => (await tableCounts(t.db))[table];
-	const importFixture = (arcId: number, spec?: ArcSpec) =>
-		importArc(t.db, { arcId, path: `group/arc-${arcId}`, spec, userId: t.userId });
+	const GROUP = { path: 'plants/group', name: 'Group' };
+	/** `group: null` imports the ARC as if Extract had recorded no GitLab group. */
+	const importFixture = (arcId: number, spec?: ArcSpec, group: GroupSpec | null = GROUP) =>
+		importArc(t.db, {
+			arcId,
+			path: `group/arc-${arcId}`,
+			spec,
+			userId: t.userId,
+			group: group ?? undefined
+		});
 
 	describe('what one import writes', () => {
 		it('writes the fixture ARC into the entity tables and links them', async () => {
@@ -136,6 +146,44 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 			});
 			await expect(loadEntities(orphan, 1)).rejects.toThrow(/exactly one trial/);
 			expect(await count('study')).toBe(0);
+		});
+	});
+
+	describe('program', () => {
+		const programs = () => t.db.select().from(program).orderBy(program.arcId);
+		const trialOf = async (arcId: number) =>
+			(await t.db.select().from(trial).where(eq(trial.arcId, arcId)))[0];
+
+		it("makes the ARC's GitLab group its program, and points the trial at it", async () => {
+			await importFixture(1);
+			const [row, ...rest] = await programs();
+			expect(rest).toEqual([]);
+			expect(row).toMatchObject({ arcId: 1, sourceId: 'plants/group', name: 'Group' });
+			expect((await trialOf(1)).programId).toBe(row.id);
+		});
+
+		it('gives two ARCs of the same group a program each', async () => {
+			await importFixture(1);
+			await importFixture(2, arcSpec({ identifier: 'INV2' }));
+			const rows = await programs();
+			expect(rows.map((r) => [r.arcId, r.name])).toEqual([
+				[1, 'Group'],
+				[2, 'Group']
+			]);
+			expect(rows[0].id).not.toBe(rows[1].id);
+		});
+
+		it('follows the project into another group, and drops the program when no group is known', async () => {
+			await importFixture(1);
+			await importFixture(1, undefined, { path: 'plants/other', name: 'Other' });
+			const [moved, ...rest] = await programs();
+			expect(rest).toEqual([]);
+			expect(moved).toMatchObject({ sourceId: 'plants/other', name: 'Other' });
+			expect((await trialOf(1)).programId).toBe(moved.id);
+
+			await importFixture(1, undefined, null);
+			expect(await programs()).toEqual([]);
+			expect((await trialOf(1)).programId).toBeNull();
 		});
 	});
 
@@ -614,7 +662,8 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 				path: `group/arc-${arcId}`,
 				spec: arcSpec(),
 				userId: t.userId,
-				datamaps: [withObservations]
+				datamaps: [withObservations],
+				group: GROUP
 			});
 
 		/** Every arc-scoped table Load writes (link tables have no arc_id and no source id). */
@@ -655,7 +704,8 @@ describe.skipIf(!hasTestDb)('Load (real Postgres, DML-only role)', () => {
 					path: 'group/arc-1',
 					spec: arcSpec(),
 					userId: other.userId,
-					datamaps: [withObservations]
+					datamaps: [withObservations],
+					group: GROUP
 				});
 				for (const table of ARC_SCOPED) {
 					expect(await rowsOf(other.db, table), table).toEqual(here[table]);

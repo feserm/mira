@@ -53,6 +53,11 @@ export const roCrateStaging = pgTable(
 		// URL segment (e.g. `/SHAPE/brapi/v2/trials`) to an arcId without a live,
 		// per-request GitLab lookup.
 		path: text('path').notNull(),
+		// The GitLab namespace (group) holding the project, at last successful extract. Load serves it as
+		// the ARC's one BrAPI program: full path as its source id, name as programName. Null for a row
+		// last extracted before these columns existed; the next Extract fills them.
+		groupPath: text('group_path'),
+		groupName: text('group_name'),
 		rawRoCrate: jsonb('raw_ro_crate'),
 		// The commit whose RO-Crate the last Extract read: the package file whose sha256 matched what was
 		// downloaded, and the pipeline that built it (W9). Null when it could not be told.

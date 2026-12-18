@@ -18,7 +18,9 @@ import {
 	method,
 	scale,
 	image,
-	event
+	event,
+	program,
+	roCrateStaging
 } from '$lib/server/db/schema';
 import type { NewObservationUnit } from '$lib/types/brapi/phenotyping';
 import type { TransformResult } from './transform';
@@ -130,15 +132,39 @@ async function pruneArcScoped(
  * array needed, unlike studyId/germplasmId, since every observation unit belongs to the same one
  * trial), and to a location via locationId, inherited from its study's location (looked up in
  * locationIdByStudySourceId by the same studySourceId, since an observation unit has no location
- * of its own in the source data). Program, season and the other tables Transform doesn't populate
- * yet are left alone.
+ * of its own in the source data). The ARC's one program is not in the RO-Crate: it is the GitLab
+ * group holding the project, as Extract recorded it on the staging row, and the trial points at it;
+ * without a recorded group the ARC has no program. Season and the other tables Transform doesn't
+ * populate yet are left alone.
  */
 export async function loadEntities(result: TransformResult, arcId: number): Promise<void> {
 	await db.transaction(async (tx) => {
 		// One Load per ARC at a time, even if two workers briefly believe they own the same job.
 		await lockArc(tx, arcId);
 
-		const trialRows = await upsertArcScoped(tx, arcId, trial, result.trials);
+		// The program first: the trial points at it.
+		const [group] = await tx
+			.select({ path: roCrateStaging.groupPath, name: roCrateStaging.groupName })
+			.from(roCrateStaging)
+			.where(eq(roCrateStaging.arcId, arcId));
+		const programRows = group?.path
+			? [{ arcId, sourceId: group.path, name: group.name || group.path }]
+			: [];
+		const [programRow] = await upsertArcScoped(tx, arcId, program, programRows);
+
+		const trialRows = await upsertArcScoped(
+			tx,
+			arcId,
+			trial,
+			result.trials.map((t) => ({ ...t, programId: programRow?.id ?? null }))
+		);
+		// The trial no longer points at a program the ARC has left.
+		await pruneArcScoped(
+			tx,
+			program,
+			arcId,
+			programRows.map((r) => r.sourceId)
+		);
 
 		// transformRoCrate emits investigation-level contacts and studies, which belong to
 		// that investigation's single trial (exactly one trial per ARC by construction).
