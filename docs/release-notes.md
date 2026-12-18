@@ -10,6 +10,45 @@
 - **BrAPI data is empty until the rebuild finishes.** Migration `0012_deterministic_ids` empties the BrAPI tables and queues one transform job per ARC whose Extract succeeded, as `0010` did. The worker rebuilds every ARC from its staged RO-Crate without calling PLANTdataHUB. Until an ARC's job has run, its endpoints return empty lists.
 - **Stop the worker before upgrading** (scale the worker Deployment to 0, then `helm upgrade`). A worker of the previous version that is still running after the migration may claim a queued job and load random ids, which every later import then keeps. The migration stops jobs that are running when it runs, but not ones claimed afterwards. If it happened anyway, run the migration's step again by hand (empty the BrAPI tables and queue a transform job per ARC).
 
+**Extract reads the data files at the RO-Crate's commit.** Extract now finds the commit the downloaded RO-Crate was built from (by its sha256, in the ARC's crate package) and downloads the data files at that commit, so the crate and the files always agree. Before, it read them from the head of the default branch, which could be newer than the crate. When the commit cannot be found, Extract reads the default branch as before. The commit is stored in `ro_crate_staging.crate_commit`.
+
+### New
+
+**Write-back: BrAPI clients write observations into the ARC** ([ADR 0007](adr/0007-write-back-observations.md), [plan](write-back-plan.md) W3 to W9). GridScore, or another client, posts observations to MIRA; MIRA appends them to a data file of the ARC and its assay table in one commit on the default branch, made by the ARC's project service account (`MIRA[bot]`). After the ARC's CI has rebuilt the RO-Crate, MIRA imports the ARC by itself and serves the observations through `GET /observations`. Guides: [for ARC owners](write-back-guide.md), [for client authors](write-back-api.md). Off unless an operator switches it on. Not yet run end to end against PLANTdataHUB with a real GridScore export ([acceptance checklist](write-back-acceptance.md)).
+
+- `POST /{repo}/brapi/v2/observationunits` resolves the posted units to the ARC's units by study and grid position and echoes them with MIRA's ids. It never creates or changes a unit.
+- `POST /{repo}/brapi/v2/observations` writes one commit per batch, append only. An observation already in the ARC (same unit, variable and time) is not written again, so a repeated export makes no commit. The answer carries every observation's `observationDbId`, which a later `GET` serves. Row-level problems are listed in `metadata.status`; problems with the whole batch are a 403, 409, 422 or 503 with nothing written.
+- **API tokens get a `write` scope** ("Can write observations into ARCs" under Account → Tokens), off by default. Existing tokens stay read-only. Write routes accept only a token with `write`; a session cookie is a 403 there.
+- **CORS for the BrAPI routes**, for browser clients on allowlisted origins that send an API token (`BRAPI_CORS_ORIGINS`, chart `security.cors.brapiOrigins`, default `https://gridscore.hutton.ac.uk`). Cookie-only cross-origin requests get no CORS headers ([security-headers.md](security-headers.md) section 5).
+- **The ARC page has a Write-back panel**: a Maintainer of the ARC stores the service account's token there (encrypted, never shown again). The panel says "Ready" or gives the exact fix, shows the progress of the newest write's re-import, lists Git LFS files MIRA stopped writing to, and keeps a write report of what was not written.
+- After a commit the worker waits for the ARC's CI (a job of the new kind `await_ci`, up to 10 minutes) and queues an import once the job ARC RO-Crate has succeeded. The wait and that import use the ARC's write credential; the writer's own login is the fallback.
+- Metrics `mira_write_batches_total{outcome}` and `mira_write_observations_total{outcome}`; the request log line of a write carries its outcome and counts, never values or tokens.
+
+**To switch write-back on** (operators):
+
+- Create a Secret with `WRITE_CREDENTIAL_KEY` (at least 32 characters, not `BETTER_AUTH_SECRET`), for example `openssl rand -base64 48`, and set `writeBack.enabled: true` and `secrets.writeCredentialKey.name` in the chart values. The web pods and the worker both read it; with write-back on and no key, both refuse to start. Losing or changing the key means every ARC owner stores the token again ([secret-rotation.md](secret-rotation.md)).
+- With network policies on, the web pods and the worker need egress to `s3.bwsfs.uni-freiburg.de` (TCP 443) through `extraEgress`: PLANTdataHUB redirects reads of Git LFS files there ([network-policy.md](network-policy.md) section 6).
+- `security.cors.brapiOrigins` must contain the client's origin.
+
+### Changed
+
+- **Request bodies up to 5 MB** on every route: the Dockerfile and the chart (`config.bodySizeLimit`) set adapter-node's `BODY_SIZE_LIMIT` to `5M` (its default is 512 KB), for GridScore's larger exports.
+- **Observation times are full datetimes.** A date column may hold an ISO datetime (`2026-12-17T11:36:12+0100`); it is stored as the UTC instant, so two sessions on one day are two observations. A datetime without an offset is read as UTC. Date-only values are unchanged.
+- **`collector` is served**, from the assay table's `Performer` column (the agent of the row's process). A data row can be placed by a `#row=N` selector in the assay table.
+- **Every variable the datamap describes in a readable data file is served**, also one without any observation, so an ARC prepared for scoring serves its traits.
+- A datamap column typed NCIT Date becomes a variable with a Date scale (it was Text); values that are not dates are skipped and reported.
+- The unknown-ARC 404 of every BrAPI route is in the BrAPI envelope (`metadata.status`); its message is unchanged.
+
+### Migrations
+
+They run with the chart's migration job. `0012` is the rebuild described under Breaking; the others add a table, columns, a job kind and a narrower index, and change no data.
+
+- `0011_api_token_scopes`: `api_token.scopes` (`{read}` for every existing token).
+- `0013_arc_write_credential`: the table `arc_write_credential`.
+- `0014_write_blocked_files`: `ro_crate_staging.write_blocked_files`.
+- `0015_write_report`: `ro_crate_staging.write_report`.
+- `0016_w9_await_ci`: the job kind `await_ci`, `etl_job.commit_sha`, `pipeline_id`, `crate_built_at`, `ro_crate_staging.crate_commit`; the index `etl_job_one_active_per_arc` now covers import jobs only.
+
 ## 0.2.0 (2026-12-16)
 
 ### Breaking
