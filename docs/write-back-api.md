@@ -77,6 +77,10 @@ A unit that matches nothing or more than one unit is left out of `data`, and `me
 Nothing stored changes. The route needs a `write` token, but not a ready write credential: it writes
 nothing. A client that already holds MIRA's unit DbIds (from `GET /observationunits`) may skip it.
 
+**The reply is held back** by `WRITE_RESOLVE_DELAY_MS` (default 1 s, chart `writeBack.resolveDelayMs`), only when
+the request gets past authentication and the body checks. This is for GridScore (section 4); a client that waits
+for its own requests gets the same reply, one second later.
+
 ## 3. `POST /observations`
 
 **Request:** an array of observations. MIRA reads these fields; strings, or numbers where noted:
@@ -197,6 +201,15 @@ What MIRA's choices rest on (captures against a mock server, 2026-12-17, ADR 000
 
 - One export is `POST /observationunits` (units with nested observations, without unit ids), then `POST
 /observations` with the unit ids from the reply.
+- GridScore starts `GET /observationunits?studyDbId=…&includeObservations=false` just before that `POST`, without
+  waiting for it, and after the `POST` checks that **every** plot of the trial has a unit id: from the `GET`, or
+  from the `POST` reply, which holds only the plots that have data. If the `GET` has not finished by then, it
+  fails with `BrAPI endpoint is missing observation unit for plot in row R and column C` and sends nothing
+  (`src/plugins/brapi.ts` in cropgeeks/gridscore-next-client). Against MIRA (224 plots, 2026-12-18) the `POST`
+  took 20 ms and the `GET` 50 to 95 ms, so every export failed. MIRA therefore holds the `POST` reply back
+  (section 2). It is a race all the same: a much larger trial may need a longer delay. Its "force plot
+  creation" choice, which posts every plot and would avoid the `GET`, is hidden again by the same error
+  handler that shows it.
 - Every export re-sends every observation. A correction comes as a new observation with a new timestamp.
 - Timestamps are local time with an offset without a colon, to the second (`2026-12-17T11:36:12+0100`).
 - A 224-plot trial is about 1,100 observations and 350 KB per request.

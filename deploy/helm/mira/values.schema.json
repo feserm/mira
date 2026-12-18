@@ -359,6 +359,19 @@
 				}
 			}
 		},
+		"writeBack": {
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"type": "boolean"
+				},
+				"resolveDelayMs": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10000
+				}
+			}
+		},
 		"networkPolicy": {
 			"type": "object",
 			"properties": {

@@ -128,10 +128,12 @@ jobs:
           helm template ci "$CHART" -f "$CHART/ci/default-values.yaml" --show-only templates/configmap.yaml > cm.yaml
           grep -q 'CSP_MODE: "report-only"' cm.yaml
           grep -q 'HSTS_MAX_AGE: "15552000"' cm.yaml
+          grep -q 'WRITE_RESOLVE_DELAY_MS: "1000"' cm.yaml
           helm template ci "$CHART" -f "$CHART/ci/default-values.yaml" --show-only templates/configmap.yaml \
-            --set security.csp.mode=enforce --set security.hsts.maxAge=0 > cm.yaml
+            --set security.csp.mode=enforce --set security.hsts.maxAge=0 --set writeBack.resolveDelayMs=0 > cm.yaml
           grep -q 'CSP_MODE: "enforce"' cm.yaml
           grep -q 'HSTS_MAX_AGE: "0"' cm.yaml
+          grep -q 'WRITE_RESOLVE_DELAY_MS: "0"' cm.yaml
       - name: Ingress rate limit annotations
         run: |
           set -eu

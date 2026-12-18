@@ -115,6 +115,21 @@ describe('validateEnv', () => {
 		expect(validateEnv(local).errors).toHaveLength(1);
 	});
 
+	it('WRITE_RESOLVE_DELAY_MS defaults to 1000 ms, takes 0 to 10000, and rejects the rest', () => {
+		expect(validateEnv(valid).config.writeResolveDelayMs).toBe(1000);
+		expect(validateEnv({ ...valid, WRITE_RESOLVE_DELAY_MS: '0' }).config.writeResolveDelayMs).toBe(
+			0
+		);
+		const max = validateEnv({ ...valid, WRITE_RESOLVE_DELAY_MS: '10000' });
+		expect(max.errors).toEqual([]);
+		expect(max.config.writeResolveDelayMs).toBe(10_000);
+		for (const bad of ['-1', '1.5', 'soon', '10001']) {
+			const { errors } = validateEnv({ ...valid, WRITE_RESOLVE_DELAY_MS: bad });
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toMatch(/^WRITE_RESOLVE_DELAY_MS must be/);
+		}
+	});
+
 	it.each([
 		['a wildcard', '*'],
 		['a wildcard host', 'https://*.hutton.ac.uk'],

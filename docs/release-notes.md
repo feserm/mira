@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+### Fixed
+
+**GridScore exports no longer fail with "BrAPI endpoint is missing observation unit for plot in row … and column …".** GridScore reads the `GET /observationunits` it starts just before `POST /observationunits` without waiting for it, and needs that `GET` to have finished when the `POST` answers. Against MIRA the `POST` was the faster one, so every export of a trial in which not every plot was scored failed before sending any observation. `POST /observationunits` now holds its reply back by `WRITE_RESOLVE_DELAY_MS` (default 1000 ms, 0 to 10000; chart `writeBack.resolveDelayMs`) so the `GET` finishes first ([write-back-api.md](write-back-api.md) section 4). A workaround, not a guarantee: raise the delay if exports of large trials still fail. Refusals are not held back.
+
 ## 0.4.0 (2026-12-18)
 
 ### Upgrading

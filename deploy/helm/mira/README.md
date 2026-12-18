@@ -209,6 +209,7 @@ Full pages: [network-policy.md](../../../docs/network-policy.md), [security-head
 - **Pod Security.** All pods meet the `restricted` profile (asserted in CI). The chart does not create the namespace, so label it:
   `kubectl label namespace <ns> pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted pod-security.kubernetes.io/audit=restricted`.
 - **`security.csp.mode`** (`report-only` default, `enforce`, `off`) and **`security.hsts.maxAge`** (seconds, default 15552000, 0 = off) reach the app as `CSP_MODE` and `HSTS_MAX_AGE`.
+- **`writeBack.resolveDelayMs`** (default 1000, 0 to 10000) reaches the app as `WRITE_RESOLVE_DELAY_MS`: how long `POST /observationunits` holds its answer back, so GridScore's unawaited `GET /observationunits` finishes first (docs/write-back-api.md section 4). Raise it if GridScore exports of large trials fail with "missing observation unit"; 0 for clients that do not need it.
 - **`security.cors.brapiOrigins`** (default `https://gridscore.hutton.ac.uk`, or `none`) reaches the app as `BRAPI_CORS_ORIGINS`: the browser apps that may call BrAPI with an API token (docs/security-headers.md section 5).
 - **`ingress.rateLimit.*`** (default off): ingress-nginx annotations, 20 requests/s per address with a burst of 5x. Over the limit nginx answers 503 unless its ConfigMap sets `limit-req-status-code: "429"`.
 - **`config.proxy.xffDepth`** (default 1) is also how many proxies append to `X-Forwarded-For` for the sign-in rate limit: set it to the real number.

@@ -19,6 +19,8 @@ export const envModule = {
 		brapiCorsOrigins: ['https://gridscore.hutton.ac.uk'],
 		writeBack: { credentialKey: TEST_WRITE_CREDENTIAL_KEY } as
 			{ credentialKey: string } | undefined,
+		// 0: no wait in POST /observationunits, except in the test of the wait itself
+		writeResolveDelayMs: 0,
 		proxy: { xffDepth: 1 },
 		// short, so the test of a hanging PLANTdataHUB is quick
 		http: { headersTimeoutSeconds: 1, totalTimeoutSeconds: 2 },
