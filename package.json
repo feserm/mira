@@ -1,7 +1,7 @@
 {
 	"name": "mira-2",
 	"private": true,
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"type": "module",
 	"packageManager": "pnpm@10.15.1",
 	"engines": {

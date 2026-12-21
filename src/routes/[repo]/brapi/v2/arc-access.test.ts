@@ -1,6 +1,6 @@
 /** Per-ARC access control (S2.4b) on every BrAPI handler, through the real `+server.ts` files against
- *  Postgres (DML-only role) and a stubbed PLANTdataHUB. The handler lists (GET, and the write handlers:
- *  POST) come from the file system, so a new endpoint that skips `resolveReadableArc` fails here
+ *  Postgres (DML-only role) and a stubbed PLANTdataHUB. The handler lists (the reads: GET and the POST
+ *  of `search/*`; the write handlers: every other POST) come from the file system, so a new endpoint that skips `resolveReadableArc` fails here
  *  without anyone remembering to add it. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiToken } from '$lib/server/api-token';
@@ -33,12 +33,15 @@ vi.mock(
 const modules = import.meta.glob<{ GET?: BrapiHandler; POST?: BrapiHandler }>('./**/+server.ts', {
 	eager: true
 });
-const HANDLERS = Object.entries(modules).flatMap(([file, m]) =>
-	m.GET ? [[file, m.GET] as const] : []
-);
+/** `POST /search/{entity}` reads: called without a body, it searches without filters. */
+const isSearch = (file: string) => file.startsWith('./search/');
+const HANDLERS = Object.entries(modules).flatMap(([file, m]) => [
+	...(m.GET ? [[file, m.GET] as const] : []),
+	...(m.POST && isSearch(file) ? [[`POST ${file}`, m.POST] as const] : [])
+]);
 /** Write handlers: only an API token with the `write` scope reaches the access check (W3). */
 const WRITE_HANDLERS = Object.entries(modules).flatMap(([file, m]) =>
-	m.POST ? [[`POST ${file}`, m.POST] as const] : []
+	m.POST && !isSearch(file) ? [[`POST ${file}`, m.POST] as const] : []
 );
 const NO_ID = '00000000-0000-4000-8000-000000000000';
 const PARAMS = { germplasmDbId: NO_ID, observationDbId: NO_ID, observationVariableDbId: NO_ID };
@@ -51,6 +54,13 @@ describe('every BrAPI handler is found', () => {
 			expect.arrayContaining([
 				'POST ./observationunits/+server.ts',
 				'POST ./observations/+server.ts'
+			])
+		);
+		expect(HANDLERS.map(([file]) => file)).toEqual(
+			expect.arrayContaining([
+				'POST ./search/germplasm/+server.ts',
+				'POST ./search/observationunits/+server.ts',
+				'POST ./search/observations/+server.ts'
 			])
 		);
 	});

@@ -560,7 +560,9 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 					service: expect.any(String),
 					methods: ['observations', 'observationunits'].includes(call.service)
 						? ['GET', 'POST']
-						: ['GET'],
+						: call.service.startsWith('search/')
+							? ['POST']
+							: ['GET'],
 					versions: ['2.1'],
 					contentTypes: expect.any(Array)
 				});
@@ -574,12 +576,15 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 					'studies',
 					'studytypes',
 					'locations',
-					'observationunits'
+					'observationunits',
+					'search/germplasm',
+					'search/observationunits',
+					'search/observations'
 				])
 			);
 		});
 
-		it('advertises POST for the write endpoints only while write-back is switched on', async () => {
+		it('advertises POST for the write endpoints only while write-back is switched on (search is no write)', async () => {
 			const methodsOf = async () =>
 				Object.fromEntries(
 					(await get(serverinfoGET)).body.result.calls.map(
@@ -595,7 +600,8 @@ describe.skipIf(!hasTestDb)('BrAPI handlers: endpoints (real Postgres, DML-only 
 			envModule.config.writeBack = undefined;
 			try {
 				const off = await methodsOf();
-				expect(Object.values(off).every((m) => JSON.stringify(m) === '["GET"]')).toBe(true);
+				for (const [service, methods] of Object.entries(off))
+					expect(methods).toEqual(service.startsWith('search/') ? ['POST'] : ['GET']);
 			} finally {
 				envModule.config.writeBack = writeBack;
 			}

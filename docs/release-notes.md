@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.6.0 (2026-12-21)
+
+### Upgrading
+
+No migration, no new setting, nothing needs to stop. `GET /observationunits` now answers 400 for an `includeObservations` that is neither `true` nor `false` (it was ignored), and `programDbId` filters that found nothing now find the program's rows.
+
+### Added
+
+**BrAPI search for germplasm, observation units and observations.** `POST /search/germplasm`, `/search/observationunits` and `/search/observations` take the BrAPI 2.1 search request (every filter a list; values of one filter are alternatives, filters combine with AND, `page` and `pageSize` in the body) and answer synchronously: always 200 with the results, never 202, so `GET /search/{entity}/{searchResultsDbId}` is not offered. A search is a read: any caller who may read the ARC may search it, with any API token or the session. A body field MIRA does not know, or a value of the wrong type, is a 400 rather than ignored. Search also filters by names and PUIs (`studyNames`, `observationVariablePUIs`, ...), which the GETs do not. `/serverinfo` lists the three services. `includeObservations` nests each unit's observations, on the search and on `GET /observationunits`.
+
+### Fixed
+
+**`programDbId` filters found nothing.** On `GET /observationunits`, `/observations` and `/germplasm` they matched no row, because Load records the program on the trial only. They now go through the unit's trial.
+
 ## 0.5.0 (2026-12-18)
 
 ### Upgrading

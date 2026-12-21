@@ -95,12 +95,13 @@ Transform and Load handle Germplasm, Location and ObservationUnit. What is reall
 
 - Images and events: `transformRoCrate` always returns empty arrays.
 - Observations come only from delimited-text data files (CSV/TSV); `.xlsx` data files are reported as
-  unsupported. `observations/table`, the `search/*` endpoints and an observation's `season` are not
-  implemented.
+  unsupported. `observations/table`, the `search/*` endpoints other than `search/germplasm`,
+  `search/observationunits` and `search/observations` (all synchronous), and an observation's `season`
+  are not implemented.
 - Program: only `programName` (the ARC's GitLab group) is set; the other program fields stay null.
 - Seasons, crossing projects, pedigree, seed lots, samples.
 - BrAPI endpoints beyond `serverinfo`, `programs`, `trials`, `studies`, `studytypes`, `locations`,
-  `observationunits`, `observations` (+ `/{id}`), `variables` (+ `/{id}`), `germplasm` and `germplasm/{id}/mcpd` (no
+  `observationunits`, `observations` (+ `/{id}`), `variables` (+ `/{id}`), `germplasm`, `germplasm/{id}/mcpd` and `search/{germplasm,observationunits,observations}` (no
   `images`, `events`, ...).
 - No test of the web UI (`/arcs`), of token refresh against GitLab, or of PgBouncer.
 

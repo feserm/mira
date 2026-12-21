@@ -53,5 +53,6 @@ Implemented: `GET /{repo}/brapi/v2/observations`, `/observations/{observationDbI
       replicate and position differently from the ISA (it did, in phenosphere-benchmark before the
       fixes). Check name matches against the replicate/position/row/column columns.
 - [ ] `.xlsx` data files (would need a workbook parser as a direct dependency).
-- [ ] `observations/table`, `search/observations`, `search/variables`; seasons on observations.
+- [x] `search/observations` (synchronous, with `search/germplasm` and `search/observationunits`).
+- [ ] `observations/table`, `search/variables`; seasons on observations.
 - [ ] Re-run bravax against the new endpoints.
