@@ -1,6 +1,10 @@
 # Release notes
 
-## Unreleased
+## 0.6.0 (2026-12-21)
+
+### Upgrading
+
+No migration, no new setting, nothing needs to stop. `GET /observationunits` now answers 400 for an `includeObservations` that is neither `true` nor `false` (it was ignored), and `programDbId` filters that found nothing now find the program's rows.
 
 ### Added
 
