@@ -10,7 +10,7 @@ import {
 	trial
 } from '$lib/server/db/schema';
 import { resolveReadableArc } from '$lib/server/brapi/arc';
-import { externalReferenceFilter } from '$lib/server/brapi/observation-unit-filters';
+import { externalReferenceFilter } from '$lib/server/brapi/search';
 import { selectVariables, toBrapiVariable } from '$lib/server/brapi/variables';
 import {
 	brapiJson,

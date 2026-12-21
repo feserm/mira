@@ -55,6 +55,14 @@ const CALLS: BrapiService[] = [
 		versions: ['2.1'],
 		contentTypes: ['application/json']
 	},
+	// Synchronous: the POST answers with the results, so `search/{entity}/{searchResultsDbId}` is not
+	// offered (`$lib/server/brapi/search.ts`).
+	...['germplasm', 'observationunits', 'observations'].map((entity): BrapiService => ({
+		service: `search/${entity}`,
+		methods: ['POST'],
+		versions: ['2.1'],
+		contentTypes: ['application/json']
+	})),
 	{ service: 'variables', methods: ['GET'], versions: ['2.1'], contentTypes: ['application/json'] },
 	{
 		service: 'variables/{observationVariableDbId}',

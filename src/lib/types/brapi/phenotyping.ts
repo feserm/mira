@@ -84,6 +84,8 @@ export interface BrapiObservationUnit {
 	trialName?: string | null;
 	externalReferences: ExternalReference[];
 	additionalInfo: AdditionalInfo;
+	/** Only with `includeObservations`. */
+	observations?: BrapiObservation[];
 }
 
 /** BrAPI wire-format Trait, Method and Scale, as nested in an ObservationVariable. */

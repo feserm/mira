@@ -25,6 +25,9 @@ import { GET as observationUnitsGET } from './observationunits/+server';
 import { GET as programsGET } from './programs/+server';
 import { GET as serverinfoGET } from './serverinfo/+server';
 import { GET as studyTypesGET } from './studytypes/+server';
+import { POST as searchGermplasmPOST } from './search/germplasm/+server';
+import { POST as searchObservationUnitsPOST } from './search/observationunits/+server';
+import { POST as searchObservationsPOST } from './search/observations/+server';
 import { GET as studiesGET } from './studies/+server';
 import { GET as trialsGET } from './trials/+server';
 
@@ -43,7 +46,10 @@ const ALL_HANDLERS: [string, BrapiHandler][] = [
 	['serverinfo', serverinfoGET as BrapiHandler],
 	['germplasm mcpd', mcpdGET as BrapiHandler],
 	['programs', programsGET],
-	['studytypes', studyTypesGET as BrapiHandler]
+	['studytypes', studyTypesGET as BrapiHandler],
+	['search/germplasm', searchGermplasmPOST as BrapiHandler],
+	['search/observationunits', searchObservationUnitsPOST as BrapiHandler],
+	['search/observations', searchObservationsPOST as BrapiHandler]
 ];
 
 describe.skipIf(!hasTestDb)('BrAPI authentication (real Postgres, DML-only role)', () => {

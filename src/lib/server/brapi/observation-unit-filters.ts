@@ -1,60 +1,114 @@
-import { sql, type SQL } from 'drizzle-orm';
-import type { PgColumn } from 'drizzle-orm/pg-core';
-import { observationUnit } from '$lib/server/db/schema';
+import { and, inArray, sql, type SQL } from 'drizzle-orm';
+import { observationUnit, program, trial } from '$lib/server/db/schema';
+import {
+	anyOfConditions,
+	idsWhere,
+	withDbIds,
+	type Level,
+	type LevelRelationship
+} from '$lib/server/brapi/search';
 
 /**
- * The `observationUnitLevel*` and `observationUnitLevelRelationship*` filters, which GET
- * /observationunits and GET /observations share: both select by the observation unit's position.
- * Undefined entries are dropped by `and()`.
+ * `programDbIds` and `programNames` for observation units (and what hangs off them). Load records the
+ * program on the trial only (the ARC's GitLab group, `etl/load.ts`), not on the unit, so a unit's
+ * program is its trial's: these filters go through `observation_unit.trial_id`.
  */
-export function observationUnitLevelFilters(params: URLSearchParams): (SQL | undefined)[] {
-	const levelName = params.get('observationUnitLevelName');
-	const levelOrder = params.get('observationUnitLevelOrder');
-	const levelCode = params.get('observationUnitLevelCode');
-	const relationshipName = params.get('observationUnitLevelRelationshipName');
-	const relationshipOrder = params.get('observationUnitLevelRelationshipOrder');
-	const relationshipCode = params.get('observationUnitLevelRelationshipCode');
-	const relationshipDbId = params.get('observationUnitLevelRelationshipDbId');
-	const position = observationUnit.observationUnitPosition;
-
-	// `observationLevelRelationships` is an array of ancestor levels on
-	// `observationUnitPosition`, so matching it needs an EXISTS over its elements rather than a
-	// single jsonb path lookup (used for `observationLevel`, which isn't an array). Only built
-	// when at least one of the four related params is present.
-	const relationshipFilter =
-		relationshipName || relationshipOrder || relationshipCode || relationshipDbId
-			? sql`exists (
-					select 1
-					from jsonb_array_elements(
-						coalesce(${position}->'observationLevelRelationships', '[]'::jsonb)
-					) as rel
-					where (${relationshipName}::text is null or rel->>'levelName' = ${relationshipName})
-						and (${relationshipOrder}::text is null or rel->>'levelOrder' = ${relationshipOrder})
-						and (${relationshipCode}::text is null or rel->>'levelCode' = ${relationshipCode})
-						and (${relationshipDbId}::text is null or rel->>'observationUnitDbId' = ${relationshipDbId})
-				)`
-			: undefined;
-
+export function unitProgramFilters(
+	arcId: number,
+	f: { programDbIds?: string[]; programNames?: string[] }
+): (SQL | undefined)[] {
+	const throughTrial = (where: SQL) =>
+		inArray(observationUnit.trialId, idsWhere(trial, arcId, where));
 	return [
-		levelName ? sql`${position}->'observationLevel'->>'levelName' = ${levelName}` : undefined,
-		levelOrder ? sql`${position}->'observationLevel'->>'levelOrder' = ${levelOrder}` : undefined,
-		levelCode ? sql`${position}->'observationLevel'->>'levelCode' = ${levelCode}` : undefined,
-		relationshipFilter
+		withDbIds(f.programDbIds, (ids) => throughTrial(inArray(trial.programId, ids))),
+		f.programNames?.length
+			? throughTrial(
+					inArray(trial.programId, idsWhere(program, arcId, inArray(program.name, f.programNames)))
+				)
+			: undefined
 	];
 }
 
-/** BrAPI's `externalReferenceId` (and its deprecated spelling `externalReferenceID`) and
- *  `externalReferenceSource` filters, on a jsonb `externalReferences` column. */
-export function externalReferenceFilter(
-	params: URLSearchParams,
-	column: PgColumn
-): SQL | undefined {
-	const filter: Record<string, string> = {};
-	const id = params.get('externalReferenceId') ?? params.get('externalReferenceID');
-	const source = params.get('externalReferenceSource');
-	if (id) filter.referenceId = id;
-	if (source) filter.referenceSource = source;
-	return Object.keys(filter).length
-		? sql`${column} @> ${JSON.stringify([filter])}::jsonb`
-		: undefined;
+/** Search fields of the observation unit's position, which /observationunits and /observations share. */
+export const OBSERVATION_LEVEL_FIELDS = {
+	observationLevels: 'levels',
+	observationLevelRelationships: 'relationships'
+} as const;
+
+/**
+ * GET's `observationUnitLevel*` and `observationUnitLevelRelationship*` parameters as the search
+ * fields they stand for: one level and one relationship at most, each with the parameters given.
+ */
+export function observationLevelsFromParams(params: URLSearchParams): {
+	observationLevels?: Level[];
+	observationLevelRelationships?: LevelRelationship[];
+} {
+	const pick = <K extends string>(names: Record<K, string>) => {
+		const picked: Partial<Record<K, string>> = {};
+		for (const [key, param] of Object.entries(names) as [K, string][]) {
+			const value = params.get(param);
+			if (value) picked[key] = value;
+		}
+		return Object.keys(picked).length ? [picked] : undefined;
+	};
+	return {
+		observationLevels: pick({
+			levelName: 'observationUnitLevelName',
+			levelOrder: 'observationUnitLevelOrder',
+			levelCode: 'observationUnitLevelCode'
+		}),
+		observationLevelRelationships: pick({
+			levelName: 'observationUnitLevelRelationshipName',
+			levelOrder: 'observationUnitLevelRelationshipOrder',
+			levelCode: 'observationUnitLevelRelationshipCode',
+			observationUnitDbId: 'observationUnitLevelRelationshipDbId'
+		})
+	};
+}
+
+/**
+ * The level filters, on the observation unit's position: the unit's own level is any of
+ * `observationLevels`, and it has an ancestor level that is any of `observationLevelRelationships`.
+ * An entry matches when every field it gives matches. Levels are compared as text, the
+ * relationship's `observationUnitDbId` too (it is not a uuid column).
+ */
+export function observationLevelFilters(filter: {
+	observationLevels?: Level[];
+	observationLevelRelationships?: LevelRelationship[];
+}): (SQL | undefined)[] {
+	const position = observationUnit.observationUnitPosition;
+	const level = sql`${position}->'observationLevel'`;
+
+	const ownLevel = anyOfConditions(
+		(filter.observationLevels ?? []).map((l) =>
+			and(
+				l.levelName !== undefined ? sql`${level}->>'levelName' = ${l.levelName}` : undefined,
+				l.levelOrder !== undefined ? sql`${level}->>'levelOrder' = ${l.levelOrder}` : undefined,
+				l.levelCode !== undefined ? sql`${level}->>'levelCode' = ${l.levelCode}` : undefined
+			)
+		)
+	);
+
+	// `observationLevelRelationships` is an array of ancestor levels on `observationUnitPosition`, so
+	// matching it needs an EXISTS over its elements rather than a single jsonb path lookup.
+	const relationship = anyOfConditions(
+		(filter.observationLevelRelationships ?? []).map(
+			(r) => sql`exists (
+				select 1
+				from jsonb_array_elements(
+					coalesce(${position}->'observationLevelRelationships', '[]'::jsonb)
+				) as rel
+				where ${and(
+					r.levelName !== undefined ? sql`rel->>'levelName' = ${r.levelName}` : undefined,
+					r.levelOrder !== undefined ? sql`rel->>'levelOrder' = ${r.levelOrder}` : undefined,
+					r.levelCode !== undefined ? sql`rel->>'levelCode' = ${r.levelCode}` : undefined,
+					r.observationUnitDbId !== undefined
+						? sql`rel->>'observationUnitDbId' = ${r.observationUnitDbId}`
+						: undefined
+				)}
+			)`
+		)
+	);
+
+	return [ownLevel, relationship];
 }
